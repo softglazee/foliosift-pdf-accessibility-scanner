@@ -1,11 +1,14 @@
 /*
- * Foliosift admin screens. Loaded only on the plugin's own admin pages.
+ * Foliosift admin screens. Loaded only on the plugin's own admin pages, on the
+ * Media Library (for the "PDF triage" column and the attachment details field)
+ * and on the edit screen of a PDF attachment.
  *
  * Custom properties carry the full plugin prefix: a short prefix such as
  * --sg- is already used by other products.
  */
 
-.softglaze-pdft-wrap {
+.softglaze-pdft-wrap,
+.softglaze-pdft-media {
 	--softglaze-pdft-navy: #0f3057;
 	--softglaze-pdft-gold: #e8b64c;
 	--softglaze-pdft-success: #16a34a;
@@ -26,7 +29,9 @@
 	--softglaze-pdft-space-5: 24px;
 	--softglaze-pdft-space-6: 32px;
 	--softglaze-pdft-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+}
 
+.softglaze-pdft-wrap {
 	max-width: 960px;
 	color: var(--softglaze-pdft-slate-900);
 	font-family: var(--softglaze-pdft-font);
@@ -381,9 +386,322 @@
 	color: var(--softglaze-pdft-slate-600);
 }
 
+/*
+ * Badges. The text says what the badge means; the icon shape (check, warning
+ * sign, cross, dash, "i") and the colour only repeat it. Every text colour
+ * below is at least 4.5:1 on its badge background.
+ */
+
+.softglaze-pdft-badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--softglaze-pdft-space-1);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.softglaze-pdft-badges li {
+	margin: 0;
+}
+
+.softglaze-pdft-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 1px var(--softglaze-pdft-space-2) 1px var(--softglaze-pdft-space-1);
+	border: 1px solid var(--softglaze-pdft-slate-200);
+	border-radius: var(--softglaze-pdft-radius-control);
+	background: var(--softglaze-pdft-slate-50);
+	color: var(--softglaze-pdft-slate-900);
+	font-size: 12px;
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+}
+
+.softglaze-pdft-badge .dashicons {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	font-size: 16px;
+}
+
+.softglaze-pdft-badge-label {
+	font-weight: 600;
+}
+
+.softglaze-pdft-badge.is-yes {
+	border-color: #86efac;
+	background: #f0fdf4;
+	color: var(--softglaze-pdft-success-text);
+}
+
+.softglaze-pdft-badge.is-partial {
+	border-color: #fcd34d;
+	background: #fffbeb;
+	color: var(--softglaze-pdft-warning);
+}
+
+.softglaze-pdft-badge.is-no {
+	border-color: #fca5a5;
+	background: #fef2f2;
+	color: var(--softglaze-pdft-danger-text);
+}
+
+.softglaze-pdft-badge.is-info {
+	border-color: #bfdbfe;
+	background: #eff6ff;
+	color: var(--softglaze-pdft-navy);
+}
+
+.softglaze-pdft-source,
+.softglaze-pdft-pdf-title,
+.softglaze-pdft-note {
+	display: block;
+	color: var(--softglaze-pdft-slate-600);
+	overflow-wrap: anywhere;
+}
+
+.softglaze-pdft-source {
+	font-size: 12px;
+}
+
+/* Documents tab */
+
+.softglaze-pdft-wrap.softglaze-pdft-wide {
+	max-width: none;
+}
+
+.softglaze-pdft-filters {
+	margin: var(--softglaze-pdft-space-4) 0;
+	padding: var(--softglaze-pdft-space-3) var(--softglaze-pdft-space-4);
+	background: #fff;
+	border: 1px solid var(--softglaze-pdft-slate-200);
+	border-left: 4px solid var(--softglaze-pdft-gold);
+	border-radius: var(--softglaze-pdft-radius-card);
+}
+
+.softglaze-pdft-filters h2 {
+	margin: var(--softglaze-pdft-space-1) 0 var(--softglaze-pdft-space-3);
+	color: var(--softglaze-pdft-navy);
+	font-size: 1.15em;
+}
+
+.softglaze-pdft-filter-fields {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+	gap: var(--softglaze-pdft-space-3) var(--softglaze-pdft-space-4);
+}
+
+.softglaze-pdft-filter {
+	margin: 0;
+}
+
+.softglaze-pdft-filter label {
+	display: block;
+	margin-bottom: var(--softglaze-pdft-space-1);
+	font-weight: 600;
+}
+
+.softglaze-pdft-filter input,
+.softglaze-pdft-filter select {
+	width: 100%;
+	max-width: 100%;
+}
+
+.softglaze-pdft-filter-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--softglaze-pdft-space-3);
+	margin: var(--softglaze-pdft-space-3) 0 var(--softglaze-pdft-space-2);
+}
+
+.softglaze-pdft-filter-actions .button {
+	min-height: 36px;
+	padding: 0 var(--softglaze-pdft-space-4);
+	border-radius: var(--softglaze-pdft-radius-control);
+}
+
+.softglaze-pdft-wrap .softglaze-pdft-clear {
+	color: var(--softglaze-pdft-navy);
+	text-decoration: underline;
+}
+
+.softglaze-pdft-count {
+	color: var(--softglaze-pdft-slate-600);
+}
+
+.softglaze-pdft-documents-table .column-file {
+	width: 19%;
+}
+
+.softglaze-pdft-documents-table .column-signals {
+	width: 21%;
+}
+
+.softglaze-pdft-documents-table .column-pages {
+	width: 6%;
+}
+
+.softglaze-pdft-documents-table .column-size,
+.softglaze-pdft-documents-table .column-suggestion,
+.softglaze-pdft-documents-table .column-decision,
+.softglaze-pdft-documents-table .column-updated {
+	width: 7.5%;
+}
+
+.softglaze-pdft-documents-table .column-status {
+	width: 6%;
+}
+
+.softglaze-pdft-documents-table .column-posted,
+.softglaze-pdft-documents-table .column-used {
+	width: 9%;
+}
+
+.softglaze-pdft-documents-table .row-title {
+	overflow-wrap: anywhere;
+}
+
+.softglaze-pdft-documents-table .softglaze-pdft-pdf-title {
+	margin-top: 2px;
+}
+
+/* Document detail view */
+
+.softglaze-pdft-back {
+	margin: var(--softglaze-pdft-space-3) 0 0;
+}
+
+.softglaze-pdft-document-name {
+	overflow-wrap: anywhere;
+}
+
+.softglaze-pdft-document-links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--softglaze-pdft-space-2) var(--softglaze-pdft-space-5);
+	margin: 0 0 var(--softglaze-pdft-space-3);
+	padding: 0;
+	list-style: none;
+}
+
+.softglaze-pdft-document-links li {
+	margin: 0;
+}
+
+.softglaze-pdft-signal-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+	gap: var(--softglaze-pdft-space-4);
+	margin: var(--softglaze-pdft-space-3) 0;
+	padding: 0;
+	list-style: none;
+}
+
+.softglaze-pdft-signal {
+	margin: 0;
+	padding: var(--softglaze-pdft-space-3) var(--softglaze-pdft-space-4);
+	border: 1px solid var(--softglaze-pdft-slate-200);
+	border-radius: var(--softglaze-pdft-radius-control);
+	background: var(--softglaze-pdft-slate-50);
+}
+
+.softglaze-pdft-wrap .softglaze-pdft-signal h3 {
+	margin: 0 0 var(--softglaze-pdft-space-2);
+	color: var(--softglaze-pdft-navy);
+}
+
+.softglaze-pdft-signal p {
+	margin: 0 0 var(--softglaze-pdft-space-2);
+}
+
+.softglaze-pdft-signal-value .softglaze-pdft-badge {
+	font-size: 13px;
+}
+
+.softglaze-pdft-signal-value .softglaze-pdft-note {
+	margin-top: var(--softglaze-pdft-space-1);
+}
+
+.softglaze-pdft-table-scroll {
+	overflow-x: auto;
+}
+
+.softglaze-pdft-table-scroll:focus {
+	outline: 2px solid var(--softglaze-pdft-navy);
+	outline-offset: 2px;
+}
+
+.softglaze-pdft-usage-table caption {
+	padding: var(--softglaze-pdft-space-2) 0;
+	font-weight: 600;
+	text-align: left;
+}
+
+.softglaze-pdft-usage-table .softglaze-pdft-badge {
+	margin-top: var(--softglaze-pdft-space-1);
+}
+
+.softglaze-pdft-usage-place {
+	overflow-wrap: anywhere;
+}
+
+.softglaze-pdft-usage-links a + a {
+	margin-left: var(--softglaze-pdft-space-3);
+}
+
+/* Media Library column and attachment details field */
+
+.softglaze-pdft-media p {
+	margin: var(--softglaze-pdft-space-1) 0 0;
+}
+
+.softglaze-pdft-media-label {
+	font-weight: 600;
+}
+
+.softglaze-pdft-media-empty {
+	color: var(--softglaze-pdft-slate-600);
+}
+
+/*
+ * Visible focus on every control of our screens, whatever wp-admin's own
+ * focus style is for that kind of control.
+ */
+.softglaze-pdft-wrap input:focus,
+.softglaze-pdft-wrap select:focus,
+.softglaze-pdft-wrap button:focus,
+.softglaze-pdft-wrap .button:focus,
+.softglaze-pdft-wrap a:focus,
+.softglaze-pdft-media a:focus {
+	outline: 2px solid var(--softglaze-pdft-navy);
+	outline-offset: 2px;
+	box-shadow: 0 0 0 1px #fff;
+}
+
+.softglaze-pdft-wrap input[type="checkbox"]:focus {
+	outline-offset: 1px;
+}
+
+/* Sort links clip what is drawn outside them (overflow: hidden), so their ring is drawn inside. */
+.softglaze-pdft-wrap th.sortable a:focus,
+.softglaze-pdft-wrap th.sorted a:focus {
+	outline: 2px solid var(--softglaze-pdft-navy);
+	outline-offset: -2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.softglaze-pdft-progress-bar::-webkit-progress-value {
 		transition: none;
+	}
+
+	.softglaze-pdft-wrap *,
+	.softglaze-pdft-media * {
+		transition: none !important;
+		animation: none !important;
+		scroll-behavior: auto !important;
 	}
 }
 

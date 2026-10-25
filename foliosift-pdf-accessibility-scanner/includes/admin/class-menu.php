@@ -7,6 +7,7 @@
 
 namespace SoftGlaze\PdfTriage\Admin;
 
+use SoftGlaze\PdfTriage\Document_Query;
 use SoftGlaze\PdfTriage\Plugin;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -14,7 +15,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Registers the admin page, routes its tabs and loads its assets on that page only.
+ * Registers the admin page, routes its tabs and the document detail view, and loads its assets
+ * on that page only.
  */
 final class Menu {
 
@@ -27,9 +29,16 @@ final class Menu {
 	 * Tabs that exist, in the order of the tabs bar: key => URL value of `tab` ('' for the default).
 	 */
 	const TABS = array(
-		'overview' => '',
-		'settings' => 'settings',
+		'overview'  => '',
+		'documents' => 'documents',
+		'settings'  => 'settings',
 	);
+
+	/**
+	 * Result keys of our admin-post redirects, removed from the address bar after the page loads
+	 * so a reload does not repeat the message.
+	 */
+	const RESULT_ARGS = array( 'softglaze_pdft_notice', 'softglaze_pdft_count', 'softglaze_pdft_skipped' );
 
 	/**
 	 * The hook suffix add_media_page() returned, compared on admin_enqueue_scripts.
@@ -46,6 +55,20 @@ final class Menu {
 	private $overview_screen;
 
 	/**
+	 * The Documents tab.
+	 *
+	 * @var Documents_Screen
+	 */
+	private $documents_screen;
+
+	/**
+	 * The document detail view.
+	 *
+	 * @var Document_Screen
+	 */
+	private $document_screen;
+
+	/**
 	 * The Settings tab.
 	 *
 	 * @var Settings_Screen
@@ -56,18 +79,25 @@ final class Menu {
 	 * Creates the tab screens.
 	 */
 	public function __construct() {
-		$this->overview_screen = new Overview_Screen();
-		$this->settings_screen = new Settings_Screen();
+		$this->overview_screen  = new Overview_Screen();
+		$this->documents_screen = new Documents_Screen();
+		$this->document_screen  = new Document_Screen();
+		$this->settings_screen  = new Settings_Screen();
 	}
 
 	/**
-	 * Hooks the menu and the asset loader.
+	 * Hooks the menu, the asset loader and the per-page Screen Option.
+	 *
+	 * The Screen Option filter is added here, before admin_init: core saves Screen Options in
+	 * set_screen_options(), which wp-admin/admin.php calls before admin_init.
 	 *
 	 * @return void
 	 */
 	public function register() {
 		add_action( 'admin_menu', array( $this, 'add_page' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+		add_filter( 'set_screen_option_' . Documents_Screen::PER_PAGE_OPTION, array( Documents_Screen::class, 'save_per_page' ), 10, 3 );
+		add_filter( 'removable_query_args', array( __CLASS__, 'removable_query_args' ) );
 	}
 
 	/**
@@ -86,8 +116,26 @@ final class Menu {
 
 		$this->hook_suffix = is_string( $hook_suffix ) ? $hook_suffix : '';
 		if ( '' !== $this->hook_suffix ) {
-			// The settings fields are needed only when this screen loads.
-			add_action( 'load-' . $this->hook_suffix, array( $this->settings_screen, 'register_fields' ) );
+			add_action( 'load-' . $this->hook_suffix, array( $this, 'load_screen' ) );
+		}
+	}
+
+	/**
+	 * Runs on load-{hook} of our screen, before any output: what the shown tab needs from
+	 * WordPress before the page header is printed (settings fields, Screen Options, list columns).
+	 *
+	 * @return void
+	 */
+	public function load_screen() {
+		if ( 'document' === self::current_view() ) {
+			return;
+		}
+
+		$tab = self::current_tab();
+		if ( 'settings' === $tab ) {
+			$this->settings_screen->register_fields();
+		} elseif ( 'documents' === $tab ) {
+			$this->documents_screen->load();
 		}
 	}
 
@@ -110,7 +158,7 @@ final class Menu {
 			SOFTGLAZE_PDFT_VERSION
 		);
 
-		if ( 'overview' !== self::current_tab() ) {
+		if ( 'overview' !== self::current_tab() || 'document' === self::current_view() ) {
 			return;
 		}
 
@@ -138,8 +186,18 @@ final class Menu {
 			wp_die( esc_html__( 'Sorry, you are not allowed to access this page.', 'foliosift-pdf-accessibility-scanner' ) );
 		}
 
-		if ( 'settings' === self::current_tab() ) {
+		if ( 'document' === self::current_view() ) {
+			$this->document_screen->render( self::current_document_id() );
+			return;
+		}
+
+		$tab = self::current_tab();
+		if ( 'settings' === $tab ) {
 			$this->settings_screen->render();
+			return;
+		}
+		if ( 'documents' === $tab ) {
+			$this->documents_screen->render();
 			return;
 		}
 
@@ -160,28 +218,100 @@ final class Menu {
 	}
 
 	/**
+	 * The view requested in the URL: 'document' for the detail view, '' otherwise.
+	 *
+	 * @return string
+	 */
+	public static function current_view() {
+		// Read-only view state: the view only chooses what is shown, so it carries no nonce; the value is allow-listed below.
+		$view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
+
+		return 'document' === $view ? 'document' : '';
+	}
+
+	/**
+	 * The document ID requested for the detail view.
+	 *
+	 * @return int 0 when none.
+	 */
+	public static function current_document_id() {
+		// Read-only view state: the ID only chooses which document is shown, so it carries no nonce; the screen checks that the row exists.
+		return isset( $_GET['id'] ) ? absint( wp_unslash( $_GET['id'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, absint.
+	}
+
+	/**
+	 * Address of a tab.
+	 *
+	 * @param string               $tab  A key of TABS.
+	 * @param array<string, mixed> $args More query arguments, already allow-listed.
+	 * @return string Not escaped.
+	 */
+	public static function tab_url( $tab, array $args = array() ) {
+		$url = admin_url( 'upload.php?page=' . self::SLUG );
+		if ( isset( self::TABS[ $tab ] ) && '' !== self::TABS[ $tab ] ) {
+			$url = add_query_arg( 'tab', self::TABS[ $tab ], $url );
+		}
+		return empty( $args ) ? $url : add_query_arg( array_map( 'rawurlencode', array_map( 'strval', $args ) ), $url );
+	}
+
+	/**
+	 * Address of the Documents tab for a view.
+	 *
+	 * @param array<string, mixed> $view View state; only allow-listed values that differ from the default are kept.
+	 * @return string Not escaped.
+	 */
+	public static function documents_url( array $view = array() ) {
+		return self::tab_url( 'documents', Document_Query::view_args( $view ) );
+	}
+
+	/**
+	 * Address of a document's detail view.
+	 *
+	 * @param int $document_id Document ID.
+	 * @return string Not escaped.
+	 */
+	public static function document_url( $document_id ) {
+		return add_query_arg(
+			array(
+				'view' => 'document',
+				'id'   => absint( $document_id ),
+			),
+			admin_url( 'upload.php?page=' . self::SLUG )
+		);
+	}
+
+	/**
+	 * Adds our result keys to the arguments wp-admin removes from the address bar.
+	 *
+	 * @param string[] $args Removable query arguments.
+	 * @return string[]
+	 */
+	public static function removable_query_args( $args ) {
+		return array_merge( (array) $args, self::RESULT_ARGS );
+	}
+
+	/**
 	 * Prints the tabs bar.
 	 *
 	 * @param string $current Key of the tab being shown.
+	 * @param bool   $exact   False when a page inside the tab is shown (the detail view): the tab
+	 *                        is marked as the current section, not as the current page.
 	 * @return void
 	 */
-	public static function render_tabs( $current ) {
-		// TODO(Phase 4): Documents tab. TODO(Phase 6a): Export tab. No phase names the About tab yet.
+	public static function render_tabs( $current, $exact = true ) {
+		// TODO(Phase 6a): Export tab. No phase names the About tab yet.
 		$labels = array(
-			'overview' => __( 'Overview', 'foliosift-pdf-accessibility-scanner' ),
-			'settings' => __( 'Settings', 'foliosift-pdf-accessibility-scanner' ),
+			'overview'  => __( 'Overview', 'foliosift-pdf-accessibility-scanner' ),
+			'documents' => __( 'Documents', 'foliosift-pdf-accessibility-scanner' ),
+			'settings'  => __( 'Settings', 'foliosift-pdf-accessibility-scanner' ),
 		);
 		?>
 		<nav class="nav-tab-wrapper wp-clearfix softglaze-pdft-tabs" aria-label="<?php esc_attr_e( 'Foliosift sections', 'foliosift-pdf-accessibility-scanner' ); ?>">
 			<?php
-			foreach ( self::TABS as $key => $value ) :
-				$url = admin_url( 'upload.php?page=' . self::SLUG );
-				if ( '' !== $value ) {
-					$url = add_query_arg( 'tab', $value, $url );
-				}
+			foreach ( array_keys( self::TABS ) as $key ) :
 				$active = $key === $current;
 				?>
-				<a href="<?php echo esc_url( $url ); ?>" class="nav-tab<?php echo $active ? ' nav-tab-active' : ''; ?>"<?php echo $active ? ' aria-current="page"' : ''; ?>><?php echo esc_html( $labels[ $key ] ); ?></a>
+				<a href="<?php echo esc_url( self::tab_url( $key ) ); ?>" class="nav-tab<?php echo $active ? ' nav-tab-active' : ''; ?>"<?php echo $active ? ' aria-current="' . esc_attr( $exact ? 'page' : 'true' ) . '"' : ''; ?>><?php echo esc_html( $labels[ $key ] ); ?></a>
 			<?php endforeach; ?>
 		</nav>
 		<?php
@@ -218,6 +348,17 @@ final class Menu {
 				?>
 			</p>
 		</div>
+		<?php
+	}
+
+	/**
+	 * Prints the sentence that goes under every signal summary (blueprint section 2.5).
+	 *
+	 * @return void
+	 */
+	public static function render_signal_note() {
+		?>
+		<p class="softglaze-pdft-signal-note"><?php esc_html_e( 'Signals are automated reads of the file\'s structure. A PDF can show every signal and still have problems that only a manual check finds, such as reading order, alternative text, table structure and colour contrast.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
 		<?php
 	}
 }

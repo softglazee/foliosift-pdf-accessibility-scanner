@@ -417,6 +417,65 @@ final class Repository {
 	}
 
 	/**
+	 * Queues documents for another read (the Re-analyse bulk action): only rows of the sources
+	 * that are read on this server, and not while they are being read or after their file is
+	 * gone. Attempts start again from 0, so a file that stopped the worker twice gets two more.
+	 *
+	 * @param int[] $ids Document IDs.
+	 * @return int Rows changed.
+	 */
+	public function requeue( array $ids ) {
+		global $wpdb;
+
+		$ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+		if ( empty( $ids ) ) {
+			return 0;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; one conditional statement for the selection.
+		$changed = $wpdb->query(
+			$wpdb->prepare(
+				'UPDATE %i SET scan_status = %s, scan_attempts = 0, scan_error = NULL, claimed_gmt = NULL WHERE source IN (%s, %s) AND scan_status NOT IN (%s, %s) AND id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')',
+				array_merge( array( $this->table_name(), 'queued' ), self::READ_SOURCES, array( 'scanning', 'missing' ), $ids )
+			)
+		);
+
+		return is_int( $changed ) ? $changed : 0;
+	}
+
+	/**
+	 * How many of the given documents exist, and how many of them are waiting to be read.
+	 *
+	 * @param int[] $ids Document IDs.
+	 * @return array{found: int, queued: int}
+	 */
+	public function count_selected( array $ids ) {
+		global $wpdb;
+
+		$ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+		if ( empty( $ids ) ) {
+			return array(
+				'found'  => 0,
+				'queued' => 0,
+			);
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; rows change every batch.
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT COUNT(*) AS found, SUM(scan_status = %s) AS queued FROM %i WHERE id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')',
+				array_merge( array( 'queued', $this->table_name() ), $ids )
+			),
+			ARRAY_A
+		);
+
+		return array(
+			'found'  => is_array( $row ) ? absint( $row['found'] ) : 0,
+			'queued' => is_array( $row ) ? absint( $row['queued'] ) : 0,
+		);
+	}
+
+	/**
 	 * Rows in the given statuses.
 	 *
 	 * @param string[] $statuses Scan statuses.

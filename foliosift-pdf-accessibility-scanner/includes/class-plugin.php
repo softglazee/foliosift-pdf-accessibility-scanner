@@ -83,6 +83,7 @@ final class Plugin {
 		if ( is_admin() ) {
 			( new Admin\Menu() )->register();
 			Admin\Actions::register_hooks();
+			Admin\Media_Integration::register_hooks();
 		}
 	}
 

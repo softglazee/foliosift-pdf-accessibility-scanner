@@ -273,7 +273,7 @@ final class Overview_Screen {
 				);
 				?>
 			</p>
-			<p class="softglaze-pdft-signal-note"><?php esc_html_e( 'Signals are automated reads of the file\'s structure. A PDF can show every signal and still have problems that only a manual check finds, such as reading order, alternative text, table structure and colour contrast.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
+			<?php Menu::render_signal_note(); ?>
 		</section>
 		<?php
 	}
