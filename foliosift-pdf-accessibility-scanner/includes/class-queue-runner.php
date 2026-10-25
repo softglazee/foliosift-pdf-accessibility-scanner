@@ -161,7 +161,7 @@ final class Queue_Runner {
 	 * @return void
 	 */
 	public static function analyse_new( $document_id ) {
-		// TODO(Phase 2): analyse this one document (quick scan, then the full parse within the limits); until then the row stays queued.
+		// TODO(Phase 2b): analyse this one document (quick scan, then the full parse within the limits); until then the row stays queued.
 		unset( $document_id );
 	}
 
@@ -321,7 +321,7 @@ final class Queue_Runner {
 		$budget   = $this->time_budget( $driver );
 		$deadline = $budget > 0 ? $this->now() + $budget : 0.0;
 
-		// TODO(Phase 2): requeue `scanning` claims older than 10 minutes, then fail a file on its second stop (blueprint section 5.5).
+		// TODO(Phase 2b): requeue `scanning` claims older than 10 minutes, then fail a file on its second stop (blueprint section 5.5).
 
 		$result = 'worked';
 		$state  = self::get_state();
@@ -511,7 +511,7 @@ final class Queue_Runner {
 	 * @return void
 	 */
 	public function on_shutdown() {
-		// TODO(Phase 2): when error_get_last() is fatal and softglaze_pdft_current_doc is set, mark that document failed with reason `fatal` and clear the marker.
+		// TODO(Phase 2b): when error_get_last() is fatal and softglaze_pdft_current_doc is set, mark that document failed with reason `fatal` and clear the marker.
 		if ( ! $this->holds_lock() ) {
 			return;
 		}
@@ -560,12 +560,12 @@ final class Queue_Runner {
 				break;
 
 			case 'analyse':
-				// TODO(Phase 2): analyse up to batch_size queued files per unit; until then every row stays `queued`.
+				// TODO(Phase 2b): analyse up to batch_size queued files per unit; until then every row stays `queued`.
 				$change['phase'] = 'finishing';
 				break;
 
 			case 'finishing':
-				// TODO(Phase 2): retry the deferred_memory files once before the run ends.
+				// TODO(Phase 2b): retry the deferred_memory files once before the run ends.
 				$change['phase']               = 'idle';
 				$change['set']['finished_gmt'] = $this->gmt();
 				if ( 'full' === $state['mode'] ) {

@@ -53,7 +53,7 @@ final class Overview_Screen {
 			<?php $this->render_system_box( $scan ); ?>
 			<?php $this->render_credits(); ?>
 			<?php
-			// TODO(Phase 2): signal cards (analysed; tagged, partly tagged, untagged; likely scanned; missing title; missing language; form fields; encrypted; could not be read).
+			// TODO(Phase 2b): signal cards (analysed; tagged, partly tagged, untagged; likely scanned; missing title; missing language; form fields; encrypted; could not be read).
 			// TODO(Phase 5b): suggestion and decision breakdown, the "Highest priority" list and the rule profile box.
 			Menu::render_footer();
 			?>
