@@ -90,6 +90,12 @@ final class Queue_Runner {
 	const PHASES = array( 'idle', 'discover_media', 'discover_links', 'analyse', 'finishing' );
 
 	/**
+	 * Steps inside a phase: discover_media (attachments, missing), discover_links (posts, parents,
+	 * menus, widgets, meta), analyse (files), finishing (usage, then the retry pass at '').
+	 */
+	const STEPS = array( '', 'attachments', 'missing', 'posts', 'parents', 'menus', 'widgets', 'meta', 'files', 'usage' );
+
+	/**
 	 * Attempts at one compare-and-swap write before giving up.
 	 */
 	const STATE_WRITE_ATTEMPTS = 10;
@@ -169,6 +175,13 @@ final class Queue_Runner {
 	private $single_document = 0;
 
 	/**
+	 * Discovery of linked PDFs and their usage.
+	 *
+	 * @var Link_Discovery
+	 */
+	private $links;
+
+	/**
 	 * Raises the memory limit at the start of a batch: wp_raise_memory_limit( 'softglaze_pdft' ).
 	 * Tests pass a stand-in for a host that forbids raising it, because the WordPress test suite
 	 * defines WP_MAX_MEMORY_LIMIT as -1 and the real call then always succeeds.
@@ -178,20 +191,22 @@ final class Queue_Runner {
 	private $raise_memory;
 
 	/**
-	 * Sets the discovery service, the clock, the analysis and the memory raise.
+	 * Sets the discovery services, the clock, the analysis and the memory raise.
 	 *
 	 * @param Media_Discovery|null   $discovery    Discovery to run; a new one when null.
 	 * @param callable|null          $clock        Returns the time in seconds; microtime( true ) when null.
 	 * @param Document_Analysis|null $analysis     Analysis of one row; a new one on the same clock when null.
 	 * @param callable|null          $raise_memory Raises the memory limit; wp_raise_memory_limit( 'softglaze_pdft' ) when null.
+	 * @param Link_Discovery|null    $links        Linked-PDF discovery; a new one when null.
 	 */
-	public function __construct( $discovery = null, $clock = null, $analysis = null, $raise_memory = null ) {
+	public function __construct( $discovery = null, $clock = null, $analysis = null, $raise_memory = null, $links = null ) {
 		$this->discovery    = $discovery instanceof Media_Discovery ? $discovery : new Media_Discovery();
 		$this->clock        = is_callable( $clock ) ? $clock : static function () {
 			return microtime( true );
 		};
 		$this->analysis     = $analysis instanceof Document_Analysis ? $analysis : new Document_Analysis( null, null, $this->clock );
 		$this->repository   = new Repository();
+		$this->links        = $links instanceof Link_Discovery ? $links : new Link_Discovery();
 		$this->raise_memory = is_callable( $raise_memory ) ? $raise_memory : static function () {
 			return wp_raise_memory_limit( 'softglaze_pdft' );
 		};
@@ -768,7 +783,43 @@ final class Queue_Runner {
 				break;
 
 			case 'discover_links':
-				// TODO(Phase 3): one unit of linked-PDF discovery (50 posts per query, then menus and widgets) with the post and menu-item cursors; keep calling begin_analysis() where it moves on.
+				// Passes in order (section 7.1): content, attachment parents, menus, widgets, custom fields.
+				$now = $this->gmt();
+				switch ( $state['step'] ) {
+					case 'parents':
+						$page                       = $this->links->parents_page( $state['cursor']['parent'], $now );
+						$change['cursor']['parent'] = $page['cursor'];
+						$next                       = 'menus';
+						break;
+					case 'menus':
+						$page                          = $this->links->menus_page( $state['cursor']['menu_item'], $now );
+						$change['cursor']['menu_item'] = $page['cursor'];
+						$next                          = 'widgets';
+						break;
+					case 'widgets':
+						$page = $this->links->widgets_page( $now );
+						$next = 'meta';
+						break;
+					case 'meta':
+						$page                     = $this->links->meta_page( $state['cursor']['meta'], $now );
+						$change['cursor']['meta'] = $page['cursor'];
+						$next                     = '';
+						break;
+					default:
+						$page                     = $this->links->posts_page( $state['cursor']['post'], $now );
+						$change['cursor']['post'] = $page['cursor'];
+						$change['step']           = 'posts';
+						$next                     = 'parents';
+				}
+				$change['add']['items'] = $page['items'];
+				$change['add']['links'] = $page['links'];
+				if ( ! $page['done'] ) {
+					break;
+				}
+				if ( '' !== $next ) {
+					$change['step'] = $next;
+					break;
+				}
 				$change['phase']              = 'analyse';
 				$change['step']               = 'files';
 				$change['set']['queue_total'] = $this->begin_analysis( $state['mode'] );
@@ -778,7 +829,7 @@ final class Queue_Runner {
 				// Without zlib, iconv or the parser files the rows stay queued and the screen says why (section 5.6).
 				if ( ! Requirements::analysis_available() ) {
 					$change['phase'] = 'finishing';
-					$change['step']  = '';
+					$change['step']  = self::finishing_step( $state['mode'] );
 					break;
 				}
 				if ( 'files' !== $state['step'] ) {
@@ -791,11 +842,23 @@ final class Queue_Runner {
 				$change['add']                = $work['add'];
 				if ( $work['done'] ) {
 					$change['phase'] = 'finishing';
-					$change['step']  = '';
+					$change['step']  = self::finishing_step( $state['mode'] );
 				}
 				break;
 
 			case 'finishing':
+				// A full scan saw every place that links a PDF; rows it did not see in this run are gone from the site.
+				if ( 'usage' === $state['step'] ) {
+					$page                   = '' === $state['started_gmt'] ? array(
+						'removed' => 0,
+						'done'    => true,
+					) : $this->links->remove_stale( $state['started_gmt'] );
+					$change['add']['stale'] = $page['removed'];
+					if ( $page['done'] ) {
+						$change['step'] = '';
+					}
+					break;
+				}
 				// One more pass before the run ends: files deferred for memory get their retry, and files queued behind the cursor (requeued after a stop, or uploaded during the run) are read.
 				if ( Requirements::analysis_available() ) {
 					$work                         = $this->analyse_rows( $state['cursor']['deferred'], max( 1, (int) Settings::get( 'batch_size' ) ), array( 'queued', 'deferred_memory' ) );
@@ -924,7 +987,7 @@ final class Queue_Runner {
 		$state['rev']          = absint( $state['rev'] );
 		$state['run_id']       = is_string( $state['run_id'] ) && preg_match( '/^[A-Za-z0-9]{0,12}$/', $state['run_id'] ) ? $state['run_id'] : '';
 		$state['phase']        = in_array( $state['phase'], self::PHASES, true ) ? $state['phase'] : 'idle';
-		$state['step']         = in_array( $state['step'], array( '', 'attachments', 'missing', 'files' ), true ) ? $state['step'] : '';
+		$state['step']         = in_array( $state['step'], self::STEPS, true ) ? $state['step'] : '';
 		$state['mode']         = 'analyse_only' === $state['mode'] ? 'analyse_only' : 'full';
 		$state['paused']       = true === $state['paused'];
 		$state['requested_by'] = absint( $state['requested_by'] );
@@ -958,7 +1021,8 @@ final class Queue_Runner {
 
 	/**
 	 * Cursor fields: last attachment ID, last document ID of the missing pass, last post ID, last
-	 * menu item ID, last document ID analysed, and last document ID of the finishing pass.
+	 * attachment ID of the parent pass, last menu item ID, last meta_id, last document ID
+	 * analysed, and last document ID of the finishing pass.
 	 *
 	 * @return array<string, int>
 	 */
@@ -967,14 +1031,17 @@ final class Queue_Runner {
 			'attachment' => 0,
 			'missing'    => 0,
 			'post'       => 0,
+			'parent'     => 0,
 			'menu_item'  => 0,
+			'meta'       => 0,
 			'document'   => 0,
 			'deferred'   => 0,
 		);
 	}
 
 	/**
-	 * Counters of one run.
+	 * Counters of one run: PDF attachments found and marked missing; files analysed, failed and
+	 * skipped; places searched for links, links to PDFs recorded, and stale usage rows removed.
 	 *
 	 * @return array<string, int>
 	 */
@@ -985,7 +1052,20 @@ final class Queue_Runner {
 			'analysed' => 0,
 			'failed'   => 0,
 			'skipped'  => 0,
+			'items'    => 0,
+			'links'    => 0,
+			'stale'    => 0,
 		);
+	}
+
+	/**
+	 * The first step of `finishing`: a full scan removes the usage rows it did not see.
+	 *
+	 * @param string $mode 'full' or 'analyse_only'.
+	 * @return string
+	 */
+	private static function finishing_step( $mode ) {
+		return 'full' === $mode ? 'usage' : '';
 	}
 
 	/**

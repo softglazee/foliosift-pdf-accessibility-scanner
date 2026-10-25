@@ -34,26 +34,33 @@ final class Scan_Status {
 	const UNREADABLE_LIST = 20;
 
 	/**
+	 * Document sources, in the order the Overview lists them.
+	 */
+	const SOURCES = array( 'media', 'linked_local', 'outside_uploads', 'external' );
+
+	/**
 	 * Row counts for the Overview cards: PDFs found (rows not marked missing) in total and per
-	 * source, rows per scan status, the signal counts, and the first files that could not be read.
+	 * source, rows per scan status, the signal counts, how the files are used, and the first
+	 * files that could not be read.
 	 *
 	 * The cache holds numbers and stored codes only; the list's sentences are built on every
 	 * read, in the language of the person viewing.
 	 *
-	 * @return array{found: int, sources: array<string, int>, statuses: array<string, int>, signals: array<string, int>, unreadable: array<int, array<string, string>>}
+	 * @return array{found: int, sources: array<string, int>, statuses: array<string, int>, signals: array<string, int>, usage: array<string, int>, unreadable: array<int, array<string, string>>}
 	 */
 	public static function totals() {
 		$cached = get_transient( self::TOTALS_TRANSIENT );
-		if ( is_array( $cached ) && isset( $cached['found'], $cached['sources'], $cached['statuses'], $cached['signals'], $cached['unreadable_rows'] ) ) {
+		if ( is_array( $cached ) && isset( $cached['found'], $cached['sources'], $cached['statuses'], $cached['signals'], $cached['usage'], $cached['unreadable_rows'] ) ) {
 			return self::with_list( $cached );
 		}
 
 		$repository = new Repository();
 		$totals     = array(
 			'found'           => 0,
-			'sources'         => array( 'media' => 0 ),
+			'sources'         => array_fill_keys( self::SOURCES, 0 ),
 			'statuses'        => array( 'queued' => 0 ),
 			'signals'         => $repository->signal_counts( self::UNREADABLE ),
+			'usage'           => $repository->usage_counts(),
 			'unreadable_rows' => $repository->rows_in_statuses( self::UNREADABLE, self::UNREADABLE_LIST ),
 		);
 		foreach ( $repository->counts() as $source => $by_status ) {
@@ -191,6 +198,8 @@ final class Scan_Status {
 				return __( 'The file is missing from the uploads folder.', 'foliosift-pdf-accessibility-scanner' );
 			case 'outside_uploads':
 				return __( 'On this site but outside the uploads folder. Not analysed in this version.', 'foliosift-pdf-accessibility-scanner' );
+			case 'external':
+				return __( 'On another website. The plugin never downloads files from other sites.', 'foliosift-pdf-accessibility-scanner' );
 			case 'lang_invalid':
 				return __( 'The document language value is not a valid language tag, so the language is shown as missing.', 'foliosift-pdf-accessibility-scanner' );
 			case 'lang_too_long':
@@ -314,9 +323,11 @@ final class Scan_Status {
 	 */
 	public static function source_label( $source ) {
 		$labels = array(
-			'media' => __( 'In the Media Library', 'foliosift-pdf-accessibility-scanner' ),
+			'media'           => __( 'In the Media Library', 'foliosift-pdf-accessibility-scanner' ),
+			'linked_local'    => __( 'Linked on this site, not in the Media Library', 'foliosift-pdf-accessibility-scanner' ),
+			'outside_uploads' => __( 'On this site, outside the uploads folder', 'foliosift-pdf-accessibility-scanner' ),
+			'external'        => __( 'On other websites (listed, never downloaded)', 'foliosift-pdf-accessibility-scanner' ),
 		);
-		// TODO(Phase 3): labels of the linked sources (linked on this site, outside uploads, on other websites).
 
 		return isset( $labels[ $source ] ) ? $labels[ $source ] : $source;
 	}
@@ -407,12 +418,21 @@ final class Scan_Status {
 			if ( '' === $state['finished_gmt'] ) {
 				return __( 'No scan has run yet. Start a scan to list the PDF files in the Media Library.', 'foliosift-pdf-accessibility-scanner' );
 			}
-			return sprintf(
+			$finished = sprintf(
 				/* translators: 1: date and time the scan finished, 2: number of PDF files. */
 				_n( 'The last scan finished on %1$s. It found %2$s PDF file in the Media Library.', 'The last scan finished on %1$s. It found %2$s PDF files in the Media Library.', $found, 'foliosift-pdf-accessibility-scanner' ),
 				self::format_gmt( $state['finished_gmt'] ),
 				number_format_i18n( $found )
 			);
+			$links = (int) $state['counts']['links'];
+			if ( $links > 0 ) {
+				$finished .= ' ' . sprintf(
+					/* translators: %s: number of links. */
+					_n( 'It also recorded %s link to a PDF file in content, menus and widgets.', 'It also recorded %s links to PDF files in content, menus and widgets.', $links, 'foliosift-pdf-accessibility-scanner' ),
+					number_format_i18n( $links )
+				);
+			}
+			return $finished;
 		}
 
 		if ( $paused ) {
@@ -443,6 +463,13 @@ final class Scan_Status {
 				/* translators: %s: number of PDF files found. */
 				_n( 'Checking for PDF files removed from the Media Library. %s PDF file found.', 'Checking for PDF files removed from the Media Library. %s PDF files found.', $found, 'foliosift-pdf-accessibility-scanner' ),
 				number_format_i18n( $found )
+			);
+		} elseif ( 'discover_links' === $state['phase'] && '' !== $state['step'] ) {
+			$progress = sprintf(
+				/* translators: 1: number of posts, menu links and widgets searched so far, 2: number of links to PDF files found so far. */
+				__( 'Searching content, menus and widgets for links to PDF files. Searched so far: %1$s. Links to PDF files found: %2$s.', 'foliosift-pdf-accessibility-scanner' ),
+				number_format_i18n( (int) $state['counts']['items'] ),
+				number_format_i18n( (int) $state['counts']['links'] )
 			);
 		} elseif ( 'analyse' === $state['phase'] ) {
 			$read     = (int) $state['counts']['analysed'] + (int) $state['counts']['failed'] + (int) $state['counts']['skipped'];

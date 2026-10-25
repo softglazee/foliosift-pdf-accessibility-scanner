@@ -109,7 +109,7 @@ final class Installer {
 	 *
 	 * @return bool
 	 */
-	private static function is_network_active() {
+	public static function is_network_active() {
 		if ( ! is_multisite() ) {
 			return false;
 		}

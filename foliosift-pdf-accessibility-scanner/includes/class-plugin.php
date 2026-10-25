@@ -62,8 +62,8 @@ final class Plugin {
 	 * Registers the hooks for this request.
 	 *
 	 * Front-end pages get no output: only the setting's registration (so that update_option() is
-	 * validated wherever it runs), the new-site install hook, the REST route, the cron callbacks
-	 * and the upload hook, none of which prints anything.
+	 * validated wherever it runs), the new-site install hook, the REST route, the cron callbacks,
+	 * the upload hook and the content-save hooks of link discovery, none of which prints anything.
 	 *
 	 * @return void
 	 */
@@ -77,6 +77,7 @@ final class Plugin {
 		Installer::register_hooks();
 		Queue_Runner::register_hooks();
 		Media_Discovery::register_hooks();
+		Link_Discovery::register_hooks();
 		Rest\Scan_Controller::register_hooks();
 
 		if ( is_admin() ) {

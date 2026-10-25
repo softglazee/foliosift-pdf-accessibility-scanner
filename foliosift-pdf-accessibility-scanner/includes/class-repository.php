@@ -20,6 +20,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class Repository {
 
 	/**
+	 * Sources whose files are read on this server: attachments, and files inside uploads that
+	 * content links to. outside_uploads and external rows are listed, never read.
+	 */
+	const READ_SOURCES = array( 'media', 'linked_local' );
+
+	/**
 	 * Columns written with %d. Every other column is written with %s.
 	 */
 	const INT_COLUMNS = array(
@@ -383,7 +389,7 @@ final class Repository {
 	}
 
 	/**
-	 * Media rows in the given statuses after a document ID, in ID order.
+	 * Rows of the sources that are read, in the given statuses, after a document ID, in ID order.
 	 *
 	 * @param int      $after_id Only rows with a larger ID (the cursor).
 	 * @param int      $limit    Most rows.
@@ -401,8 +407,8 @@ final class Repository {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; rows change every batch.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT * FROM %i WHERE source = %s AND id > %d AND scan_status IN (' . implode( ', ', array_fill( 0, count( $statuses ), '%s' ) ) . ') ORDER BY id ASC LIMIT %d',
-				array_merge( array( $this->table_name(), 'media', absint( $after_id ) ), $statuses, array( max( 1, absint( $limit ) ) ) )
+				'SELECT * FROM %i WHERE source IN (%s, %s) AND id > %d AND scan_status IN (' . implode( ', ', array_fill( 0, count( $statuses ), '%s' ) ) . ') ORDER BY id ASC LIMIT %d',
+				array_merge( array( $this->table_name() ), self::READ_SOURCES, array( absint( $after_id ) ), $statuses, array( max( 1, absint( $limit ) ) ) )
 			),
 			ARRAY_A
 		);
@@ -436,7 +442,7 @@ final class Repository {
 	}
 
 	/**
-	 * Requeues the media rows read with an older signal set (blueprint section 5.7). Rows that
+	 * Requeues the rows read with an older signal set (blueprint section 5.7). Rows that
 	 * stopped the worker twice (`failed`) are left for staff to re-analyse.
 	 *
 	 * @param int $version Current signals version.
@@ -446,7 +452,7 @@ final class Repository {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; one statement for the whole table.
-		$changed = $wpdb->query( $wpdb->prepare( 'UPDATE %i SET scan_status = %s, scan_attempts = 0 WHERE source = %s AND signals_version < %d AND scan_status IN (%s, %s, %s, %s, %s)', $this->table_name(), 'queued', 'media', absint( $version ), 'analysed', 'corrupt', 'encrypted', 'not_pdf', 'too_large' ) );
+		$changed = $wpdb->query( $wpdb->prepare( 'UPDATE %i SET scan_status = %s, scan_attempts = 0 WHERE source IN (%s, %s) AND signals_version < %d AND scan_status IN (%s, %s, %s, %s, %s)', $this->table_name(), 'queued', 'media', 'linked_local', absint( $version ), 'analysed', 'corrupt', 'encrypted', 'not_pdf', 'too_large' ) );
 
 		return is_int( $changed ) ? $changed : 0;
 	}
@@ -504,6 +510,26 @@ final class Repository {
 			$counts[ $key ] = is_array( $row ) && isset( $row[ $key ] ) ? absint( $row[ $key ] ) : 0;
 		}
 		return $counts;
+	}
+
+	/**
+	 * How the documents not marked missing are used (blueprint section 7.5): linked from a
+	 * published place outside the archive area; linked only from drafts, private pages, the
+	 * archive area or inactive widgets; not linked from anywhere found.
+	 *
+	 * @return array{active: int, inactive_only: int, none: int}
+	 */
+	public function usage_counts() {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; the counts change every batch.
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT SUM(usage_active > 0) AS active, SUM(usage_active = 0 AND usage_total > 0) AS inactive_only, SUM(usage_total = 0) AS unlinked FROM %i WHERE scan_status <> %s', $this->table_name(), 'missing' ), ARRAY_A );
+
+		return array(
+			'active'        => is_array( $row ) ? absint( $row['active'] ) : 0,
+			'inactive_only' => is_array( $row ) ? absint( $row['inactive_only'] ) : 0,
+			'none'          => is_array( $row ) ? absint( $row['unlinked'] ) : 0,
+		);
 	}
 
 	/**

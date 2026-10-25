@@ -93,7 +93,9 @@ final class Document_Analysis {
 	/**
 	 * Analyses one document row that is waiting for analysis.
 	 *
-	 * The file path comes only from the attachment's _wp_attached_file, through Upload_Path.
+	 * The file path comes only from the attachment's _wp_attached_file (media rows) or from the
+	 * path inside uploads that a link was mapped to (linked_local rows), and goes through
+	 * Upload_Path again either way. outside_uploads and external rows are never read.
 	 *
 	 * @param array<string, string|null> $row Document row.
 	 * @return string The status stored, or '' when nothing was done.
@@ -102,13 +104,19 @@ final class Document_Analysis {
 		if ( ! in_array( $row['scan_status'], self::WAITING, true ) ) {
 			return '';
 		}
-		// TODO(Phase 3): linked rows (source other than media) map their URL to a file first (blueprint section 7.4).
-		$attachment_id = absint( $row['attachment_id'] );
-		if ( 'media' !== $row['source'] || 0 === $attachment_id ) {
+		if ( 'media' === $row['source'] ) {
+			$attachment_id = absint( $row['attachment_id'] );
+			if ( 0 === $attachment_id ) {
+				return '';
+			}
+			$relative = get_post_meta( $attachment_id, '_wp_attached_file', true );
+		} elseif ( 'linked_local' === $row['source'] ) {
+			$relative = (string) $row['file_rel_path'];
+		} else {
 			return '';
 		}
 
-		$located = Upload_Path::resolve( get_post_meta( $attachment_id, '_wp_attached_file', true ) );
+		$located = Upload_Path::resolve( $relative );
 		if ( null !== $located['reason'] ) {
 			$map = array(
 				'missing'           => array( 'missing', 'file_missing' ),

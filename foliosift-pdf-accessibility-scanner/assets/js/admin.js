@@ -148,8 +148,8 @@
 	}
 
 	/**
-	 * Updates the numbers marked with data-softglaze-pdft-count="found", "source:x", "status:x"
-	 * or "signal:x", and the list of files that could not be read.
+	 * Updates the numbers marked with data-softglaze-pdft-count="found", "source:x", "status:x",
+	 * "signal:x" or "usage:x", and the list of files that could not be read.
 	 */
 	function renderTotals( totals ) {
 		var nodes = document.querySelectorAll( '[data-softglaze-pdft-count]' );
@@ -164,6 +164,8 @@
 				value = totals.statuses[ key.slice( 7 ) ] || 0;
 			} else if ( 0 === key.indexOf( 'signal:' ) && totals.signals ) {
 				value = totals.signals[ key.slice( 7 ) ] || 0;
+			} else if ( 0 === key.indexOf( 'usage:' ) && totals.usage ) {
+				value = totals.usage[ key.slice( 6 ) ] || 0;
 			}
 			var text = formatNumber( value );
 			if ( nodes[ i ].textContent !== text ) {

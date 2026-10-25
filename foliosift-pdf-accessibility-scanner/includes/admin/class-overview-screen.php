@@ -186,16 +186,22 @@ final class Overview_Screen {
 	}
 
 	/**
-	 * PDFs found by source, and documents by scan status.
+	 * PDFs found by source, how they are used, and documents by scan status.
 	 *
-	 * @param array{found: int, sources: array<string, int>, statuses: array<string, int>} $totals From Scan_Status::totals().
+	 * @param array{found: int, sources: array<string, int>, statuses: array<string, int>, usage: array<string, int>} $totals From Scan_Status::totals().
 	 * @return void
 	 */
 	private function render_counts( array $totals ) {
-		// TODO(Phase 3): cards for PDFs linked on this site, outside the uploads folder and on other websites.
-		$sources  = array(
-			'found'        => array( __( 'In total', 'foliosift-pdf-accessibility-scanner' ), $totals['found'] ),
-			'source:media' => array( Scan_Status::source_label( 'media' ), isset( $totals['sources']['media'] ) ? $totals['sources']['media'] : 0 ),
+		$sources = array(
+			'found' => array( __( 'In total', 'foliosift-pdf-accessibility-scanner' ), $totals['found'] ),
+		);
+		foreach ( Scan_Status::SOURCES as $source ) {
+			$sources[ 'source:' . $source ] = array( Scan_Status::source_label( $source ), isset( $totals['sources'][ $source ] ) ? (int) $totals['sources'][ $source ] : 0 );
+		}
+		$usage    = array(
+			'usage:active'        => array( __( 'Used on published pages', 'foliosift-pdf-accessibility-scanner' ), (int) $totals['usage']['active'] ),
+			'usage:inactive_only' => array( __( 'Linked only from drafts, private pages, the archive area or inactive widgets', 'foliosift-pdf-accessibility-scanner' ), (int) $totals['usage']['inactive_only'] ),
+			'usage:none'          => array( __( 'No link to it found on this site', 'foliosift-pdf-accessibility-scanner' ), (int) $totals['usage']['none'] ),
 		);
 		$statuses = array();
 		foreach ( $totals['statuses'] as $status => $count ) {
@@ -209,6 +215,11 @@ final class Overview_Screen {
 			<section class="softglaze-pdft-card" aria-labelledby="softglaze-pdft-found-title">
 				<h2 id="softglaze-pdft-found-title"><?php esc_html_e( 'PDF files found', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
 				<?php $this->render_stat_list( $sources ); ?>
+			</section>
+			<section class="softglaze-pdft-card" aria-labelledby="softglaze-pdft-usage-title">
+				<h2 id="softglaze-pdft-usage-title"><?php esc_html_e( 'Where the files are used', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
+				<?php $this->render_stat_list( $usage ); ?>
+				<p class="description"><?php esc_html_e( 'Use counts links from published posts and pages outside the archive area, published menu links and block widgets placed in a sidebar. Being attached to a post is listed, but is not counted as use.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
 			</section>
 			<section class="softglaze-pdft-card" aria-labelledby="softglaze-pdft-status-title">
 				<h2 id="softglaze-pdft-status-title"><?php esc_html_e( 'Analysis status', 'foliosift-pdf-accessibility-scanner' ); ?></h2>

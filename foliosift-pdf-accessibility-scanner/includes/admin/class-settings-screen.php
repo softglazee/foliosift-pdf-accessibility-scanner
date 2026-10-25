@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The Discovery and Analysis limits sections of the settings form.
+ * The Archive area, Discovery and Analysis limits sections of the settings form.
  *
  * The form posts to options.php, which checks the softglaze_pdft-options nonce and the
  * capability from option_page_capability_softglaze_pdft, then runs Settings::sanitize().
@@ -33,6 +33,21 @@ final class Settings_Screen {
 	 * @return void
 	 */
 	public function register_fields() {
+		add_settings_section(
+			'softglaze_pdft_archive',
+			__( 'Archive area', 'foliosift-pdf-accessibility-scanner' ),
+			array( $this, 'archive_intro' ),
+			self::PAGE
+		);
+		add_settings_field(
+			'archive_prefixes',
+			__( 'Archive area paths', 'foliosift-pdf-accessibility-scanner' ),
+			array( $this, 'field_prefixes' ),
+			self::PAGE,
+			'softglaze_pdft_archive',
+			array( 'label_for' => 'softglaze-pdft-archive-prefixes' )
+		);
+
 		add_settings_section(
 			'softglaze_pdft_discovery',
 			__( 'Discovery', 'foliosift-pdf-accessibility-scanner' ),
@@ -150,6 +165,39 @@ final class Settings_Screen {
 	}
 
 	/**
+	 * Introduction of the Archive area section.
+	 *
+	 * @return void
+	 */
+	public function archive_intro() {
+		echo '<p>' . esc_html__( 'If your site keeps old documents in a dedicated archive section, list the start of its page addresses here. Links from pages in that section are recorded but not counted as use on published pages.', 'foliosift-pdf-accessibility-scanner' ) . '</p>';
+	}
+
+	/**
+	 * The archive area paths, one per line.
+	 *
+	 * @return void
+	 */
+	public function field_prefixes() {
+		$id      = self::field_id( 'archive_prefixes' );
+		$help_id = $id . '-description';
+		?>
+		<textarea id="<?php echo esc_attr( $id ); ?>" name="<?php echo esc_attr( self::field_name( 'archive_prefixes' ) ); ?>" rows="4" cols="40" class="regular-text code" aria-describedby="<?php echo esc_attr( $help_id ); ?>"><?php echo esc_textarea( implode( "\n", (array) Settings::get( 'archive_prefixes' ) ) ); ?></textarea>
+		<p class="description" id="<?php echo esc_attr( $help_id ); ?>">
+			<?php
+			echo esc_html(
+				sprintf(
+					/* translators: %d: the most paths allowed. */
+					__( 'One path per line, starting with /, for example /archive/ or /minutes/old/. A page counts as inside the archive area when its address on this site starts with one of these paths. Up to %d. A change applies from the next scan.', 'foliosift-pdf-accessibility-scanner' ),
+					Settings::MAX_LIST_ITEMS
+				)
+			);
+			?>
+		</p>
+		<?php
+	}
+
+	/**
 	 * Introduction of the Discovery section.
 	 *
 	 * @return void
@@ -196,7 +244,7 @@ final class Settings_Screen {
 					</li>
 				<?php endforeach; ?>
 			</ul>
-			<p class="description" id="<?php echo esc_attr( $help_id ); ?>"><?php esc_html_e( 'Foliosift reads the content of these types for links to PDF files. Revisions, autosaves and trashed items are skipped.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
+			<p class="description" id="<?php echo esc_attr( $help_id ); ?>"><?php esc_html_e( 'Foliosift reads the content of these types for links to PDF files. Revisions, autosaves, trashed items and the descriptions of media files are skipped; for a PDF in the Media Library, the post it is attached to is recorded.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
 		</fieldset>
 		<?php
 	}
