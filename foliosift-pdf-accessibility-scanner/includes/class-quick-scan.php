@@ -38,8 +38,7 @@ final class Quick_Scan {
 	 * `status` is null when the bytes look like a PDF and the full parse may run, `not_pdf` when
 	 * no `%PDF-` is in the first 1,024 bytes (an empty file included), `missing` when no regular
 	 * file is at the path, and `unreadable` when the path cannot or may not be read. `unreadable`
-	 * is not a stored scan status.
-	 * TODO(Phase 2b): the analyser decides what to store for `unreadable`, with its message.
+	 * is not a stored scan status: Pdf_Analyser stores it as `corrupt` with the code `unreadable`.
 	 *
 	 * @param string $path Absolute path, already contained inside the uploads folder.
 	 * @return array{status: string|null, file_size: int|null, file_sha1: string|null, pdf_version: string|null, has_eof: bool, eof_count: int, is_encrypted: bool, is_linearized: bool}

@@ -355,6 +355,185 @@ final class Repository {
 	}
 
 	/**
+	 * Updates columns of one row. Keys that are not columns are ignored.
+	 *
+	 * @param int                  $id   Document ID.
+	 * @param array<string, mixed> $data Column values.
+	 * @return bool
+	 */
+	public function save( $id, array $data ) {
+		return $this->update( absint( $id ), array_intersect_key( $data, array_flip( self::COLUMNS ) ) );
+	}
+
+	/**
+	 * Claims a row for one parse: `scanning`, the claim time and one more attempt, but only
+	 * while the row is still waiting, so a row can never be claimed twice.
+	 *
+	 * @param int    $id  Document ID.
+	 * @param string $now Claim time, MySQL format, UTC.
+	 * @return bool Whether this call claimed it.
+	 */
+	public function claim( $id, $now ) {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; the claim must be one conditional statement.
+		$wpdb->query( $wpdb->prepare( 'UPDATE %i SET scan_status = %s, claimed_gmt = %s, scan_attempts = scan_attempts + 1 WHERE id = %d AND scan_status IN (%s, %s)', $this->table_name(), 'scanning', $now, absint( $id ), 'queued', 'deferred_memory' ) );
+
+		return 1 === (int) $wpdb->rows_affected;
+	}
+
+	/**
+	 * Media rows in the given statuses after a document ID, in ID order.
+	 *
+	 * @param int      $after_id Only rows with a larger ID (the cursor).
+	 * @param int      $limit    Most rows.
+	 * @param string[] $statuses Scan statuses.
+	 * @return array<int, array<string, string|null>>
+	 */
+	public function rows_after( $after_id, $limit, array $statuses ) {
+		global $wpdb;
+
+		$statuses = array_values( array_filter( array_map( 'sanitize_key', $statuses ) ) );
+		if ( empty( $statuses ) ) {
+			return array();
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; rows change every batch.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT * FROM %i WHERE source = %s AND id > %d AND scan_status IN (' . implode( ', ', array_fill( 0, count( $statuses ), '%s' ) ) . ') ORDER BY id ASC LIMIT %d',
+				array_merge( array( $this->table_name(), 'media', absint( $after_id ) ), $statuses, array( max( 1, absint( $limit ) ) ) )
+			),
+			ARRAY_A
+		);
+
+		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * Rows in the given statuses.
+	 *
+	 * @param string[] $statuses Scan statuses.
+	 * @return int
+	 */
+	public function count_statuses( array $statuses ) {
+		global $wpdb;
+
+		$statuses = array_values( array_filter( array_map( 'sanitize_key', $statuses ) ) );
+		if ( empty( $statuses ) ) {
+			return 0;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; the counts change every batch.
+		$count = $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE scan_status IN (' . implode( ', ', array_fill( 0, count( $statuses ), '%s' ) ) . ')',
+				array_merge( array( $this->table_name() ), $statuses )
+			)
+		);
+
+		return absint( $count );
+	}
+
+	/**
+	 * Requeues the media rows read with an older signal set (blueprint section 5.7). Rows that
+	 * stopped the worker twice (`failed`) are left for staff to re-analyse.
+	 *
+	 * @param int $version Current signals version.
+	 * @return int Rows requeued.
+	 */
+	public function requeue_old_signals( $version ) {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; one statement for the whole table.
+		$changed = $wpdb->query( $wpdb->prepare( 'UPDATE %i SET scan_status = %s, scan_attempts = 0 WHERE source = %s AND signals_version < %d AND scan_status IN (%s, %s, %s, %s, %s)', $this->table_name(), 'queued', 'media', absint( $version ), 'analysed', 'corrupt', 'encrypted', 'not_pdf', 'too_large' ) );
+
+		return is_int( $changed ) ? $changed : 0;
+	}
+
+	/**
+	 * Ends the claims older than $cutoff: a row with fewer than $max_attempts attempts goes back
+	 * to `queued`, the others become `failed`. The reason of both is `stopped`.
+	 *
+	 * @param string $cutoff       Claims before this time are stale, MySQL format, UTC.
+	 * @param int    $max_attempts Attempts after which a stop is final.
+	 * @param string $now          Current time, MySQL format, UTC.
+	 * @param int    $version      Current signals version, written on failed rows.
+	 * @return array{requeued: int, failed: int}
+	 */
+	public function recover_stale( $cutoff, $max_attempts, $now, $version ) {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; stale claims are ended in one statement each.
+		$failed = $wpdb->query( $wpdb->prepare( 'UPDATE %i SET scan_status = %s, scan_error = %s, claimed_gmt = NULL, scanned_gmt = %s, signals_version = %d WHERE scan_status = %s AND ( claimed_gmt IS NULL OR claimed_gmt < %s ) AND scan_attempts >= %d', $this->table_name(), 'failed', 'stopped', $now, absint( $version ), 'scanning', $cutoff, absint( $max_attempts ) ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; stale claims are ended in one statement each.
+		$requeued = $wpdb->query( $wpdb->prepare( 'UPDATE %i SET scan_status = %s, scan_error = %s, claimed_gmt = NULL WHERE scan_status = %s AND ( claimed_gmt IS NULL OR claimed_gmt < %s ) AND scan_attempts < %d', $this->table_name(), 'queued', 'stopped', 'scanning', $cutoff, absint( $max_attempts ) ) );
+
+		return array(
+			'requeued' => is_int( $requeued ) ? $requeued : 0,
+			'failed'   => is_int( $failed ) ? $failed : 0,
+		);
+	}
+
+	/**
+	 * Counts for the Overview signal card, in one query.
+	 *
+	 * @param string[] $unreadable Statuses counted as "could not be read".
+	 * @return array<string, int>
+	 */
+	public function signal_counts( array $unreadable ) {
+		global $wpdb;
+
+		$unreadable = array_values( array_filter( array_map( 'sanitize_key', $unreadable ) ) );
+		$keys       = array( 'analysed', 'tagged', 'partly_tagged', 'untagged', 'likely_scanned', 'missing_title', 'missing_language', 'forms', 'encrypted', 'unreadable' );
+		if ( empty( $unreadable ) ) {
+			$unreadable = array( 'failed' );
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; the counts change every batch.
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT SUM(scan_status = %s) AS analysed, SUM(scan_status = %s AND is_tagged = 1) AS tagged, SUM(scan_status = %s AND is_tagged = 2) AS partly_tagged, SUM(scan_status = %s AND is_tagged = 0) AS untagged, SUM(scan_status = %s AND likely_scanned = 1) AS likely_scanned, SUM(scan_status = %s AND title IS NULL) AS missing_title, SUM(scan_status = %s AND lang IS NULL) AS missing_language, SUM(scan_status = %s AND has_forms = 1) AS forms, SUM(scan_status = %s) AS encrypted, SUM(scan_status IN (' . implode( ', ', array_fill( 0, count( $unreadable ), '%s' ) ) . ')) AS unreadable FROM %i',
+				array_merge( array_fill( 0, 8, 'analysed' ), array( 'encrypted' ), $unreadable, array( $this->table_name() ) )
+			),
+			ARRAY_A
+		);
+
+		$counts = array();
+		foreach ( $keys as $key ) {
+			$counts[ $key ] = is_array( $row ) && isset( $row[ $key ] ) ? absint( $row[ $key ] ) : 0;
+		}
+		return $counts;
+	}
+
+	/**
+	 * The first rows in the given statuses, for the "could not be read" list.
+	 *
+	 * @param string[] $statuses Scan statuses.
+	 * @param int      $limit    Most rows.
+	 * @return array<int, array<string, string|null>>
+	 */
+	public function rows_in_statuses( array $statuses, $limit ) {
+		global $wpdb;
+
+		$statuses = array_values( array_filter( array_map( 'sanitize_key', $statuses ) ) );
+		if ( empty( $statuses ) ) {
+			return array();
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; rows change every batch.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT id, attachment_id, url, file_rel_path, scan_status, scan_error FROM %i WHERE scan_status IN (' . implode( ', ', array_fill( 0, count( $statuses ), '%s' ) ) . ') ORDER BY id ASC LIMIT %d',
+				array_merge( array( $this->table_name() ), $statuses, array( max( 1, absint( $limit ) ) ) )
+			),
+			ARRAY_A
+		);
+
+		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
 	 * Inserts one row.
 	 *
 	 * @param array<string, mixed> $data Column values (already limited to COLUMNS).

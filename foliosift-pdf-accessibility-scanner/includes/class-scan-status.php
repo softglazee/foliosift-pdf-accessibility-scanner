@@ -24,23 +24,39 @@ final class Scan_Status {
 	const TOTALS_TRANSIENT = 'softglaze_pdft_overview_counts';
 
 	/**
+	 * Statuses counted and listed as "could not be read" (encrypted files have their own count).
+	 */
+	const UNREADABLE = array( 'corrupt', 'failed', 'too_large', 'deferred_memory', 'not_pdf' );
+
+	/**
+	 * Rows shown in the "could not be read" list; the rest are counted.
+	 */
+	const UNREADABLE_LIST = 20;
+
+	/**
 	 * Row counts for the Overview cards: PDFs found (rows not marked missing) in total and per
-	 * source, and rows per scan status.
+	 * source, rows per scan status, the signal counts, and the first files that could not be read.
 	 *
-	 * @return array{found: int, sources: array<string, int>, statuses: array<string, int>}
+	 * The cache holds numbers and stored codes only; the list's sentences are built on every
+	 * read, in the language of the person viewing.
+	 *
+	 * @return array{found: int, sources: array<string, int>, statuses: array<string, int>, signals: array<string, int>, unreadable: array<int, array<string, string>>}
 	 */
 	public static function totals() {
 		$cached = get_transient( self::TOTALS_TRANSIENT );
-		if ( is_array( $cached ) && isset( $cached['found'], $cached['sources'], $cached['statuses'] ) ) {
-			return $cached;
+		if ( is_array( $cached ) && isset( $cached['found'], $cached['sources'], $cached['statuses'], $cached['signals'], $cached['unreadable_rows'] ) ) {
+			return self::with_list( $cached );
 		}
 
-		$totals = array(
-			'found'    => 0,
-			'sources'  => array( 'media' => 0 ),
-			'statuses' => array( 'queued' => 0 ),
+		$repository = new Repository();
+		$totals     = array(
+			'found'           => 0,
+			'sources'         => array( 'media' => 0 ),
+			'statuses'        => array( 'queued' => 0 ),
+			'signals'         => $repository->signal_counts( self::UNREADABLE ),
+			'unreadable_rows' => $repository->rows_in_statuses( self::UNREADABLE, self::UNREADABLE_LIST ),
 		);
-		foreach ( ( new Repository() )->counts() as $source => $by_status ) {
+		foreach ( $repository->counts() as $source => $by_status ) {
 			foreach ( $by_status as $status => $count ) {
 				$totals['statuses'][ $status ] = ( isset( $totals['statuses'][ $status ] ) ? $totals['statuses'][ $status ] : 0 ) + $count;
 				if ( 'missing' === $status ) {
@@ -52,6 +68,18 @@ final class Scan_Status {
 		}
 
 		set_transient( self::TOTALS_TRANSIENT, $totals, 10 * MINUTE_IN_SECONDS );
+		return self::with_list( $totals );
+	}
+
+	/**
+	 * Totals with the "could not be read" list built from the stored rows.
+	 *
+	 * @param array<string, mixed> $totals Cached totals.
+	 * @return array<string, mixed>
+	 */
+	private static function with_list( array $totals ) {
+		$totals['unreadable'] = self::unreadable_list( is_array( $totals['unreadable_rows'] ) ? $totals['unreadable_rows'] : array() );
+		unset( $totals['unreadable_rows'] );
 		return $totals;
 	}
 
@@ -62,6 +90,116 @@ final class Scan_Status {
 	 */
 	public static function clear_totals() {
 		delete_transient( self::TOTALS_TRANSIENT );
+	}
+
+	/**
+	 * The first files that could not be read, as plain values for the screen and admin.js: file
+	 * name, status label, reason and the attachment's edit link. Values are not escaped here;
+	 * PHP escapes them when it prints them and admin.js sets them as text.
+	 *
+	 * @param array<int, array<string, string|null>> $rows Rows from Repository::rows_in_statuses().
+	 * @return array<int, array{name: string, status: string, reason: string, edit_url: string}>
+	 */
+	private static function unreadable_list( array $rows ) {
+		$items = array();
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+			$name = '' !== (string) $row['file_rel_path'] ? wp_basename( (string) $row['file_rel_path'] ) : wp_basename( (string) $row['url'] );
+			$edit = absint( $row['attachment_id'] ) > 0 ? get_edit_post_link( absint( $row['attachment_id'] ), 'raw' ) : '';
+
+			$items[] = array(
+				'name'     => '' === $name ? __( '(no file name)', 'foliosift-pdf-accessibility-scanner' ) : $name,
+				'status'   => self::status_label( (string) $row['scan_status'] ),
+				'reason'   => self::error_message( (string) $row['scan_error'], (string) $row['scan_status'] ),
+				'edit_url' => is_string( $edit ) ? $edit : '',
+			);
+		}
+		return $items;
+	}
+
+	/**
+	 * The plain-language text of a stored code (blueprint section 5.5). The code is what is
+	 * stored; this text is rendered at output, so a translation or a changed limit shows at once.
+	 * A comma-separated list (notes of an analysed file) gives the text of its first known code.
+	 *
+	 * @param string $code   Code from scan_error.
+	 * @param string $status Scan status of the row, for the codes whose text depends on it.
+	 * @return string '' for an unknown or empty code.
+	 */
+	public static function error_message( $code, $status = '' ) {
+		foreach ( explode( ',', (string) $code ) as $one ) {
+			$text = self::one_error_message( sanitize_key( $one ), $status );
+			if ( '' !== $text ) {
+				return $text;
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * Text of one code.
+	 *
+	 * @param string $code   One code.
+	 * @param string $status Scan status of the row.
+	 * @return string
+	 */
+	private static function one_error_message( $code, $status ) {
+		switch ( $code ) {
+			case 'not_pdf':
+				return __( 'This file is not a PDF, although its name ends in .pdf.', 'foliosift-pdf-accessibility-scanner' );
+			case 'not_pdf_extension':
+				return __( 'The stored file name does not end in .pdf, so the plugin does not read it.', 'foliosift-pdf-accessibility-scanner' );
+			case 'encrypted':
+				return __( 'Encrypted. The plugin cannot read its structure. Encryption can stop screen readers if the accessibility permission is off; check the file in a PDF editor.', 'foliosift-pdf-accessibility-scanner' );
+			case 'parse_error':
+				return __( 'The file could not be read. It may be damaged; re-export it from the source document.', 'foliosift-pdf-accessibility-scanner' );
+			case 'no_pages':
+				return __( 'The file could not be read: no page was found in it. It may be damaged; re-export it from the source document.', 'foliosift-pdf-accessibility-scanner' );
+			case 'unreadable':
+				return __( 'The file could not be opened on the server, for example because of its file permissions.', 'foliosift-pdf-accessibility-scanner' );
+			case 'decode_limit':
+				/** This filter is documented in includes/class-pdf-analyser.php */
+				$limit = (int) apply_filters( 'softglaze_pdft_decode_limit', Pdf_Analyser::DECODE_LIMIT );
+				return sprintf(
+					/* translators: %s: size such as "16 MB". */
+					__( 'The file could not be read: a compressed stream in it exceeds the safe size (%s).', 'foliosift-pdf-accessibility-scanner' ),
+					size_format( max( 1048576, $limit ) )
+				);
+			case 'nesting_limit':
+				return sprintf(
+					/* translators: %s: number of levels, such as "1,000". */
+					__( 'The file could not be read: its structure is nested deeper than the safe limit (%s levels).', 'foliosift-pdf-accessibility-scanner' ),
+					number_format_i18n( Pdf_Analyser::MAX_NESTING_DEPTH )
+				);
+			case 'too_large':
+				return sprintf(
+					/* translators: %d: size in megabytes. */
+					__( 'Larger than the analysis limit (%d MB). Run the WP-CLI scan on the server or raise the limit in Settings.', 'foliosift-pdf-accessibility-scanner' ),
+					(int) Settings::get( 'max_parse_mb' )
+				);
+			case 'memory':
+				return __( 'Needs more memory than this server allows right now.', 'foliosift-pdf-accessibility-scanner' );
+			case 'fatal':
+			case 'stopped':
+				if ( 'queued' === $status ) {
+					return __( 'Stopped once while being read; the next batch tries it once more.', 'foliosift-pdf-accessibility-scanner' );
+				}
+				return __( 'Stopped twice while being read; likely too large or complex for this server.', 'foliosift-pdf-accessibility-scanner' );
+			case 'file_missing':
+				return __( 'The file is missing from the uploads folder.', 'foliosift-pdf-accessibility-scanner' );
+			case 'outside_uploads':
+				return __( 'On this site but outside the uploads folder. Not analysed in this version.', 'foliosift-pdf-accessibility-scanner' );
+			case 'lang_invalid':
+				return __( 'The document language value is not a valid language tag, so the language is shown as missing.', 'foliosift-pdf-accessibility-scanner' );
+			case 'lang_too_long':
+				return __( 'The document language value is longer than 35 characters, so the language is shown as missing.', 'foliosift-pdf-accessibility-scanner' );
+			case 'page_text_error':
+				return __( 'The text of a sampled page could not be read; the text layer result is based on the other sampled pages.', 'foliosift-pdf-accessibility-scanner' );
+			default:
+				return '';
+		}
 	}
 
 	/**
@@ -77,7 +215,13 @@ final class Scan_Status {
 		$total   = max( (int) $state['total'], $found );
 		$has_run = '' !== $state['run_id'];
 
-		if ( $idle || 'discover_media' !== $state['phase'] ) {
+		$reading = in_array( $state['phase'], array( 'analyse', 'finishing' ), true );
+		$read    = (int) $state['counts']['analysed'] + (int) $state['counts']['failed'] + (int) $state['counts']['skipped'];
+		if ( $reading ) {
+			// While files are read, the bar counts the files read against those waiting when reading began.
+			$max   = max( 1, (int) $state['queue_total'], $read );
+			$value = min( $read, $max );
+		} elseif ( $idle || 'discover_media' !== $state['phase'] ) {
 			// Discovery is complete (or never started): the bar shows what the last run found.
 			$max   = max( 1, $found );
 			$value = $has_run ? $max : 0;
@@ -100,8 +244,9 @@ final class Scan_Status {
 			'progress'            => array(
 				'value' => $value,
 				'max'   => $max,
-				'text'  => self::progress_text( $found, $idle || 'discover_media' !== $state['phase'] ? $found : $total ),
+				'text'  => $reading ? self::reading_text( $read, max( (int) $state['queue_total'], $read ) ) : self::progress_text( $found, $idle || 'discover_media' !== $state['phase'] ? $found : $total ),
 			),
+			'progress_label'      => $reading ? __( 'PDF files read on this server', 'foliosift-pdf-accessibility-scanner' ) : __( 'PDF files found in the Media Library', 'foliosift-pdf-accessibility-scanner' ),
 			'state_label'         => self::state_label( $idle, $paused ),
 			'message'             => self::message( $state, $idle, $paused, $found, $total ),
 			'started_text'        => self::format_gmt( $state['started_gmt'] ),
@@ -232,6 +377,22 @@ final class Scan_Status {
 	}
 
 	/**
+	 * The progress bar's text alternative while files are read.
+	 *
+	 * @param int $read  Files read in this run.
+	 * @param int $total Files to read.
+	 * @return string
+	 */
+	private static function reading_text( $read, $total ) {
+		return sprintf(
+			/* translators: 1: PDF files read so far, 2: PDF files to read. */
+			_n( '%1$s of %2$s PDF file read', '%1$s of %2$s PDF files read', $total, 'foliosift-pdf-accessibility-scanner' ),
+			number_format_i18n( $read ),
+			number_format_i18n( $total )
+		);
+	}
+
+	/**
 	 * The status line that is read out when it changes (aria-live).
 	 *
 	 * @param array<string, mixed> $state  Runner state.
@@ -282,6 +443,14 @@ final class Scan_Status {
 				/* translators: %s: number of PDF files found. */
 				_n( 'Checking for PDF files removed from the Media Library. %s PDF file found.', 'Checking for PDF files removed from the Media Library. %s PDF files found.', $found, 'foliosift-pdf-accessibility-scanner' ),
 				number_format_i18n( $found )
+			);
+		} elseif ( 'analyse' === $state['phase'] ) {
+			$read     = (int) $state['counts']['analysed'] + (int) $state['counts']['failed'] + (int) $state['counts']['skipped'];
+			$progress = sprintf(
+				/* translators: 1: PDF files read so far, 2: PDF files to read. */
+				__( 'Reading the PDF files on this server: %1$s of %2$s read.', 'foliosift-pdf-accessibility-scanner' ),
+				number_format_i18n( $read ),
+				number_format_i18n( max( $read, (int) $state['queue_total'] ) )
 			);
 		} elseif ( 'finishing' === $state['phase'] ) {
 			$progress = sprintf(

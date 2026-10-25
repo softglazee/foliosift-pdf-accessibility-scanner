@@ -16,7 +16,12 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * Each page is one unit for the scan runner: it starts after a cursor (the last attachment ID
  * handled) and returns the new cursor, so a stopped scan resumes where it was. Nothing here
- * reads a file's content; the file size comes from the attachment metadata or from stat().
+ * reads a file's content: size and modification time come from stat() of the file inside
+ * uploads (Upload_Path), or the size from the attachment metadata when there is no such file.
+ *
+ * Change detection (blueprint section 5.7): a row whose file moved, changed size or changed
+ * modification time since it was read is queued again, here on a full scan and through the
+ * wp_update_attachment_metadata filter when another tool replaces the file.
  */
 final class Media_Discovery {
 
@@ -31,6 +36,11 @@ final class Media_Discovery {
 	const MAX_PATH_LENGTH = 512;
 
 	/**
+	 * Statuses of rows that were read; a changed file in one of them is queued again.
+	 */
+	const FINISHED = array( 'analysed', 'corrupt', 'encrypted', 'not_pdf', 'too_large', 'failed', 'missing', 'outside_uploads' );
+
+	/**
 	 * Document repository.
 	 *
 	 * @var Repository
@@ -43,13 +53,6 @@ final class Media_Discovery {
 	 * @var int
 	 */
 	private $page_size;
-
-	/**
-	 * The resolved uploads folder, computed once per instance.
-	 *
-	 * @var string|null
-	 */
-	private $uploads_base = null;
 
 	/**
 	 * Sets the repository and the unit size.
@@ -70,6 +73,7 @@ final class Media_Discovery {
 	 */
 	public static function register_hooks() {
 		add_action( 'add_attachment', array( __CLASS__, 'on_add_attachment' ) );
+		add_filter( 'wp_update_attachment_metadata', array( __CLASS__, 'on_update_metadata' ), 10, 2 );
 	}
 
 	/**
@@ -97,7 +101,53 @@ final class Media_Discovery {
 		if ( ! Settings::get( 'auto_analyse_uploads' ) ) {
 			return;
 		}
-		$args = array( (int) $document_id );
+		self::schedule_analysis( (int) $document_id );
+	}
+
+	/**
+	 * Pass-through filter of wp_update_attachment_metadata: a PDF whose file another tool
+	 * replaced (its path, size or modification time changed since it was read) is queued again
+	 * and its analysis scheduled. The metadata is returned unchanged.
+	 *
+	 * @param mixed $data          New attachment metadata.
+	 * @param int   $attachment_id Attachment ID.
+	 * @return mixed
+	 */
+	public static function on_update_metadata( $data, $attachment_id ) {
+		$attachment_id = absint( $attachment_id );
+		if ( 0 === $attachment_id || 'application/pdf' !== get_post_mime_type( $attachment_id ) ) {
+			return $data;
+		}
+		if ( SOFTGLAZE_PDFT_DB_VERSION !== get_option( Installer::VERSION_OPTION ) ) {
+			return $data;
+		}
+
+		$discovery = new self();
+		$row       = $discovery->repository->get_by_attachment( $attachment_id );
+		$facts     = $discovery->facts( $attachment_id );
+		if ( null === $row || null === $facts || ! in_array( $row['scan_status'], self::FINISHED, true ) || ! self::file_changed( $row, $facts ) ) {
+			return $data;
+		}
+
+		$facts['scan_status']   = 'queued';
+		$facts['scan_attempts'] = 0;
+		if ( false !== $discovery->repository->upsert( $facts ) ) {
+			Scan_Status::clear_totals();
+			if ( Settings::get( 'auto_analyse_uploads' ) ) {
+				self::schedule_analysis( (int) $row['id'] );
+			}
+		}
+		return $data;
+	}
+
+	/**
+	 * Schedules the analysis of one document a minute from now, unless it is already scheduled.
+	 *
+	 * @param int $document_id Document ID.
+	 * @return void
+	 */
+	private static function schedule_analysis( $document_id ) {
+		$args = array( $document_id );
 		if ( false === wp_next_scheduled( Queue_Runner::ANALYSE_NEW_HOOK, $args ) ) {
 			wp_schedule_single_event( time() + 60, Queue_Runner::ANALYSE_NEW_HOOK, $args );
 		}
@@ -153,7 +203,8 @@ final class Media_Discovery {
 	 * Records one page of PDF attachments with IDs above the cursor.
 	 *
 	 * New attachments get a row with status `queued`; known ones are updated only when a recorded
-	 * fact changed, so an unchanged library writes nothing.
+	 * fact changed, so an unchanged library writes nothing. A known row that was read before and
+	 * whose file changed is queued again.
 	 *
 	 * @param int $cursor Last attachment ID handled; 0 to start.
 	 * @return array{cursor: int, processed: int, inserted: int, updated: int, done: bool}
@@ -200,6 +251,10 @@ final class Media_Discovery {
 					++$result['inserted'];
 				}
 			} elseif ( self::changed( $known[ $id ], $facts ) ) {
+				if ( in_array( $known[ $id ]['scan_status'], self::FINISHED, true ) && self::file_changed( $known[ $id ], $facts ) ) {
+					$facts['scan_status']   = 'queued';
+					$facts['scan_attempts'] = 0;
+				}
 				if ( false !== $this->repository->upsert( $facts ) ) {
 					++$result['updated'];
 				}
@@ -304,63 +359,65 @@ final class Media_Discovery {
 		$relative = is_string( $relative ) && '' !== $relative && strlen( $relative ) <= self::MAX_PATH_LENGTH ? $relative : null;
 		$url      = wp_get_attachment_url( $id );
 		$uploaded = '0000-00-00 00:00:00' === $post->post_date_gmt ? null : $post->post_date_gmt;
+		$file     = $this->file_stat( $id, $relative );
 
 		return array(
 			'attachment_id' => $id,
 			'url'           => is_string( $url ) ? $url : '',
 			'file_rel_path' => $relative,
-			'file_size'     => $this->file_size( $id, $relative ),
+			'file_size'     => $file['size'],
+			'file_mtime'    => $file['mtime'],
 			'uploaded_gmt'  => $uploaded,
 		);
 	}
 
 	/**
-	 * The file size in bytes: from the attachment metadata (WordPress 6.0+ stores it), otherwise
-	 * from stat() on the file, but only for a .pdf file inside the uploads folder.
+	 * Size and modification time of the attachment's file: from stat() when Upload_Path finds a
+	 * readable .pdf inside uploads, otherwise the size from the attachment metadata (WordPress
+	 * 6.0+ stores it) and no time.
 	 *
 	 * @param int         $id       Attachment ID.
 	 * @param string|null $relative Path relative to the uploads folder.
-	 * @return int|null
+	 * @return array{size: int|null, mtime: int|null}
 	 */
-	private function file_size( $id, $relative ) {
+	private function file_stat( $id, $relative ) {
+		$located = null === $relative ? array( 'path' => null ) : Upload_Path::resolve( $relative );
+		if ( null !== $located['path'] ) {
+			clearstatcache( true, $located['path'] );
+			$size  = filesize( $located['path'] );
+			$mtime = filemtime( $located['path'] );
+			return array(
+				'size'  => false === $size ? null : (int) $size,
+				'mtime' => false === $mtime ? null : (int) $mtime,
+			);
+		}
+
 		$meta = wp_get_attachment_metadata( $id );
-		if ( is_array( $meta ) && isset( $meta['filesize'] ) && is_numeric( $meta['filesize'] ) && (int) $meta['filesize'] > 0 ) {
-			return (int) $meta['filesize'];
-		}
-
-		if ( null === $relative || 'pdf' !== strtolower( pathinfo( $relative, PATHINFO_EXTENSION ) ) ) {
-			return null;
-		}
-
-		$base = $this->uploads_base();
-		if ( '' === $base ) {
-			return null;
-		}
-		$path = realpath( path_join( $base, $relative ) );
-		if ( false === $path ) {
-			return null;
-		}
-		$path = wp_normalize_path( $path );
-		if ( 0 !== strpos( $path, trailingslashit( $base ) ) || ! is_file( $path ) ) {
-			return null;
-		}
-
-		$size = filesize( $path );
-		return false === $size ? null : (int) $size;
+		$size = is_array( $meta ) && isset( $meta['filesize'] ) && is_numeric( $meta['filesize'] ) && (int) $meta['filesize'] > 0 ? (int) $meta['filesize'] : null;
+		return array(
+			'size'  => $size,
+			'mtime' => null,
+		);
 	}
 
 	/**
-	 * The resolved uploads folder, or '' when it cannot be resolved.
+	 * Whether the file of a row that was read is no longer the file that was read: another path,
+	 * another size or another modification time, or a missing file that is back.
 	 *
-	 * @return string
+	 * @param array<string, string|null> $row   Stored row.
+	 * @param array<string, mixed>       $facts Current facts.
+	 * @return bool
 	 */
-	private function uploads_base() {
-		if ( null === $this->uploads_base ) {
-			$uploads            = wp_upload_dir( null, false );
-			$base               = empty( $uploads['error'] ) ? realpath( $uploads['basedir'] ) : false;
-			$this->uploads_base = false === $base ? '' : untrailingslashit( wp_normalize_path( $base ) );
+	private static function file_changed( array $row, array $facts ) {
+		if ( (string) $row['file_rel_path'] !== (string) $facts['file_rel_path'] ) {
+			return true;
 		}
-		return $this->uploads_base;
+		foreach ( array( 'file_size', 'file_mtime' ) as $column ) {
+			if ( null !== $facts[ $column ] && null !== $row[ $column ] && (string) $facts[ $column ] !== (string) $row[ $column ] ) {
+				return true;
+			}
+		}
+		return 'missing' === $row['scan_status'] && null !== $facts['file_mtime'];
 	}
 
 	/**

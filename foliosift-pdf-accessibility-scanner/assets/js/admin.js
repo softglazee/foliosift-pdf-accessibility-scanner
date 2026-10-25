@@ -115,6 +115,7 @@
 		}
 
 		setField( 'state_label', scan.state_label );
+		setField( 'progress_label', scan.progress_label );
 		setField( 'started_text', scan.started_text || currentText( 'started_text' ) );
 		setField( 'last_tick_text', scan.last_tick_text || currentText( 'last_tick_text' ) );
 		setField( 'last_full_scan_text', scan.last_full_scan_text );
@@ -147,7 +148,8 @@
 	}
 
 	/**
-	 * Updates the numbers marked with data-softglaze-pdft-count="found", "source:x" or "status:x".
+	 * Updates the numbers marked with data-softglaze-pdft-count="found", "source:x", "status:x"
+	 * or "signal:x", and the list of files that could not be read.
 	 */
 	function renderTotals( totals ) {
 		var nodes = document.querySelectorAll( '[data-softglaze-pdft-count]' );
@@ -160,11 +162,68 @@
 				value = totals.sources[ key.slice( 7 ) ] || 0;
 			} else if ( 0 === key.indexOf( 'status:' ) ) {
 				value = totals.statuses[ key.slice( 7 ) ] || 0;
+			} else if ( 0 === key.indexOf( 'signal:' ) && totals.signals ) {
+				value = totals.signals[ key.slice( 7 ) ] || 0;
 			}
 			var text = formatNumber( value );
 			if ( nodes[ i ].textContent !== text ) {
 				nodes[ i ].textContent = text;
 			}
+		}
+
+		if ( totals.unreadable && totals.signals ) {
+			renderUnreadable( totals.unreadable, totals.signals.unreadable || 0 );
+		}
+	}
+
+	/**
+	 * Rebuilds the list of files that could not be read. Every value is set as text, never as
+	 * HTML: file names come from the uploads folder and reasons from the server's own strings.
+	 */
+	function renderUnreadable( items, total ) {
+		var list = document.querySelector( '[data-softglaze-pdft-list="unreadable"]' );
+		var empty = document.querySelector( '.softglaze-pdft-unreadable-empty' );
+		var more = document.querySelector( '[data-softglaze-pdft-field="unreadable_more"]' );
+		if ( ! list ) {
+			return;
+		}
+
+		var signature = JSON.stringify( items );
+		if ( list.getAttribute( 'data-softglaze-pdft-signature' ) !== signature ) {
+			list.setAttribute( 'data-softglaze-pdft-signature', signature );
+			while ( list.firstChild ) {
+				list.removeChild( list.firstChild );
+			}
+			items.forEach( function ( item ) {
+				var row = document.createElement( 'li' );
+				var name = document.createElement( item.edit_url ? 'a' : 'span' );
+				name.className = 'softglaze-pdft-file';
+				name.textContent = item.name;
+				if ( item.edit_url ) {
+					name.href = item.edit_url;
+				}
+				var status = document.createElement( 'span' );
+				status.className = 'softglaze-pdft-file-status';
+				status.textContent = item.status;
+				var reason = document.createElement( 'span' );
+				reason.className = 'softglaze-pdft-file-reason';
+				reason.textContent = item.reason;
+				row.appendChild( name );
+				row.appendChild( document.createTextNode( ' ' ) );
+				row.appendChild( status );
+				row.appendChild( document.createTextNode( ' ' ) );
+				row.appendChild( reason );
+				list.appendChild( row );
+			} );
+		}
+		list.hidden = 0 === items.length;
+		if ( empty ) {
+			empty.hidden = 0 < items.length;
+		}
+		if ( more ) {
+			var rest = Math.max( 0, total - items.length );
+			more.hidden = 0 === rest;
+			more.textContent = config.i18n.unreadableMore.replace( '%s', formatNumber( rest ) );
 		}
 	}
 

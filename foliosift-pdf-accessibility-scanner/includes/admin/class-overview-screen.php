@@ -18,7 +18,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The scan box, the counts and the System box (blueprint section 11.2, the Phase 1b parts).
+ * The scan box, the counts, the signal summary with the files that could not be read, and the
+ * System box (blueprint section 11.2, the parts built in Phases 1b and 2b).
  *
  * Everything is printed by PHP and works without JavaScript: the buttons are admin-post forms.
  * admin.js then takes over the same buttons, sends one REST request at a time and updates the
@@ -50,10 +51,11 @@ final class Overview_Screen {
 			<?php $this->render_notice(); ?>
 			<?php $this->render_scan_box( $scan ); ?>
 			<?php $this->render_counts( $totals ); ?>
+			<?php $this->render_signals( $totals ); ?>
+			<?php $this->render_unreadable( $totals ); ?>
 			<?php $this->render_system_box( $scan ); ?>
 			<?php $this->render_credits(); ?>
 			<?php
-			// TODO(Phase 2b): signal cards (analysed; tagged, partly tagged, untagged; likely scanned; missing title; missing language; form fields; encrypted; could not be read).
 			// TODO(Phase 5b): suggestion and decision breakdown, the "Highest priority" list and the rule profile box.
 			Menu::render_footer();
 			?>
@@ -73,8 +75,10 @@ final class Overview_Screen {
 			'scan'    => Scan_Status::summary( Queue_Runner::get_state() ),
 			'totals'  => Scan_Status::totals(),
 			'i18n'    => array(
-				'stopped' => __( 'This window could not reach the server three times in a row, so it stopped sending scan batches. The scan keeps its place on the server. Select Resume to try again, or reload the page.', 'foliosift-pdf-accessibility-scanner' ),
-				'failed'  => __( 'The server did not answer this request. This window tries again shortly.', 'foliosift-pdf-accessibility-scanner' ),
+				'stopped'        => __( 'This window could not reach the server three times in a row, so it stopped sending scan batches. The scan keeps its place on the server. Select Resume to try again, or reload the page.', 'foliosift-pdf-accessibility-scanner' ),
+				'failed'         => __( 'The server did not answer this request. This window tries again shortly.', 'foliosift-pdf-accessibility-scanner' ),
+				/* translators: %s: number of files. */
+				'unreadableMore' => __( 'Files in these states not listed here: %s.', 'foliosift-pdf-accessibility-scanner' ),
 			),
 		);
 	}
@@ -141,7 +145,7 @@ final class Overview_Screen {
 				<strong data-softglaze-pdft-field="state_label"><?php echo esc_html( $scan['state_label'] ); ?></strong>
 			</p>
 
-			<p id="softglaze-pdft-progress-label" class="softglaze-pdft-progress-label"><?php esc_html_e( 'PDF files found in the Media Library', 'foliosift-pdf-accessibility-scanner' ); ?></p>
+			<p id="softglaze-pdft-progress-label" class="softglaze-pdft-progress-label" data-softglaze-pdft-field="progress_label"><?php echo esc_html( $scan['progress_label'] ); ?></p>
 			<div class="softglaze-pdft-progress" role="progressbar" aria-labelledby="softglaze-pdft-progress-label" aria-valuemin="0" aria-valuemax="<?php echo esc_attr( (string) $scan['progress']['max'] ); ?>" aria-valuenow="<?php echo esc_attr( (string) $scan['progress']['value'] ); ?>" aria-valuetext="<?php echo esc_attr( $scan['progress']['text'] ); ?>">
 				<progress class="softglaze-pdft-progress-bar" max="<?php echo esc_attr( (string) $scan['progress']['max'] ); ?>" value="<?php echo esc_attr( (string) $scan['progress']['value'] ); ?>" aria-hidden="true"></progress>
 			</div>
@@ -215,6 +219,91 @@ final class Overview_Screen {
 	}
 
 	/**
+	 * The signal summary of the files read so far (blueprint section 11.2), with the section 2.5
+	 * sentence under it.
+	 *
+	 * @param array<string, mixed> $totals From Scan_Status::totals().
+	 * @return void
+	 */
+	private function render_signals( array $totals ) {
+		$signals = $totals['signals'];
+		$items   = array(
+			'analysed'         => __( 'Files read (analysed)', 'foliosift-pdf-accessibility-scanner' ),
+			'tagged'           => __( 'Tagged: structure tags present and marked as tagged', 'foliosift-pdf-accessibility-scanner' ),
+			'partly_tagged'    => __( 'Partly tagged: only one of the two', 'foliosift-pdf-accessibility-scanner' ),
+			'untagged'         => __( 'Untagged', 'foliosift-pdf-accessibility-scanner' ),
+			'likely_scanned'   => __( 'Likely scanned: no text layer found, images present', 'foliosift-pdf-accessibility-scanner' ),
+			'missing_title'    => __( 'Missing title', 'foliosift-pdf-accessibility-scanner' ),
+			'missing_language' => __( 'Missing language', 'foliosift-pdf-accessibility-scanner' ),
+			'forms'            => __( 'With form fields', 'foliosift-pdf-accessibility-scanner' ),
+			'encrypted'        => __( 'Encrypted', 'foliosift-pdf-accessibility-scanner' ),
+			'unreadable'       => __( 'Not read, for any reason (listed below)', 'foliosift-pdf-accessibility-scanner' ),
+		);
+		$list    = array();
+		foreach ( $items as $key => $label ) {
+			$list[ 'signal:' . $key ] = array( $label, isset( $signals[ $key ] ) ? (int) $signals[ $key ] : 0 );
+		}
+		$off = Requirements::analysis_message();
+		?>
+		<section class="softglaze-pdft-card softglaze-pdft-signals" aria-labelledby="softglaze-pdft-signals-title">
+			<h2 id="softglaze-pdft-signals-title"><?php esc_html_e( 'Signals', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
+			<?php if ( '' !== $off ) : ?>
+				<p class="softglaze-pdft-analysis-off"><strong><?php echo esc_html( $off ); ?></strong></p>
+			<?php endif; ?>
+			<?php $this->render_stat_list( $list ); ?>
+			<p class="description">
+				<?php
+				echo esc_html(
+					sprintf(
+						/* translators: %d: number of pages. */
+						_n( 'The text layer is checked on the first %d page of each file (Settings, Analysis limits).', 'The text layer is checked on the first %d pages of each file (Settings, Analysis limits).', (int) Settings::get( 'sample_pages' ), 'foliosift-pdf-accessibility-scanner' ),
+						(int) Settings::get( 'sample_pages' )
+					)
+				);
+				?>
+			</p>
+			<p class="softglaze-pdft-signal-note"><?php esc_html_e( 'Signals are automated reads of the file\'s structure. A PDF can show every signal and still have problems that only a manual check finds, such as reading order, alternative text, table structure and colour contrast.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
+		</section>
+		<?php
+	}
+
+	/**
+	 * The files that could not be read, with the reason of each (the first 20).
+	 *
+	 * @param array<string, mixed> $totals From Scan_Status::totals().
+	 * @return void
+	 */
+	private function render_unreadable( array $totals ) {
+		$items = $totals['unreadable'];
+		$more  = max( 0, (int) $totals['signals']['unreadable'] - count( $items ) );
+		?>
+		<section class="softglaze-pdft-card softglaze-pdft-unreadable" aria-labelledby="softglaze-pdft-unreadable-title">
+			<h2 id="softglaze-pdft-unreadable-title"><?php esc_html_e( 'Files that could not be read', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
+			<p class="softglaze-pdft-unreadable-empty"<?php echo empty( $items ) ? '' : ' hidden'; ?>><?php esc_html_e( 'None so far. Files that are damaged, not PDF files, too large or need more memory are listed here with the reason.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
+			<ul class="softglaze-pdft-unreadable-list" data-softglaze-pdft-list="unreadable"<?php echo empty( $items ) ? ' hidden' : ''; ?>>
+				<?php foreach ( $items as $item ) : ?>
+					<li>
+						<?php if ( '' !== $item['edit_url'] ) : ?>
+							<a class="softglaze-pdft-file" href="<?php echo esc_url( $item['edit_url'] ); ?>"><?php echo esc_html( $item['name'] ); ?></a>
+						<?php else : ?>
+							<span class="softglaze-pdft-file"><?php echo esc_html( $item['name'] ); ?></span>
+						<?php endif; ?>
+						<span class="softglaze-pdft-file-status"><?php echo esc_html( $item['status'] ); ?></span>
+						<span class="softglaze-pdft-file-reason"><?php echo esc_html( $item['reason'] ); ?></span>
+					</li>
+				<?php endforeach; ?>
+			</ul>
+			<p class="description" data-softglaze-pdft-field="unreadable_more"<?php echo $more > 0 ? '' : ' hidden'; ?>>
+				<?php
+				/* translators: %s: number of files. */
+				echo esc_html( sprintf( __( 'Files in these states not listed here: %s.', 'foliosift-pdf-accessibility-scanner' ), number_format_i18n( $more ) ) );
+				?>
+			</p>
+		</section>
+		<?php
+	}
+
+	/**
 	 * A list of labelled numbers.
 	 *
 	 * @param array<string, array{0: string, 1: int}> $items Count key => array( label, number ).
@@ -253,7 +342,7 @@ final class Overview_Screen {
 				if ( $available ) {
 					esc_html_e( 'This server can read PDF files with the bundled parser.', 'foliosift-pdf-accessibility-scanner' );
 				} else {
-					esc_html_e( 'PDF analysis needs the PHP zlib and iconv extensions and the bundled parser files. Ask your host to enable what is missing below. Inventory and triage still work.', 'foliosift-pdf-accessibility-scanner' );
+					echo esc_html( Requirements::analysis_message() );
 				}
 				?>
 			</p>

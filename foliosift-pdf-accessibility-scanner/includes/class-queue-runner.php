@@ -40,9 +40,9 @@ final class Queue_Runner {
 	const LOCK_OPTION = 'softglaze_pdft_lock';
 
 	/**
-	 * Marker of the document being read, for the shutdown handler (Phase 2).
+	 * Marker of the document being read, for the shutdown handler.
 	 */
-	const CURRENT_DOC_OPTION = 'softglaze_pdft_current_doc';
+	const CURRENT_DOC_OPTION = Document_Analysis::MARKER_OPTION;
 
 	/**
 	 * Cron hook of the batch chain.
@@ -95,6 +95,17 @@ final class Queue_Runner {
 	const STATE_WRITE_ATTEMPTS = 10;
 
 	/**
+	 * Error types after which PHP stops; the shutdown handler then records the stop.
+	 */
+	const FATAL_ERRORS = array( E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR, E_RECOVERABLE_ERROR );
+
+	/**
+	 * Memory held during a batch and freed first by the shutdown handler, so that after
+	 * "Allowed memory size exhausted" it still has room for its few queries.
+	 */
+	const RESERVE_BYTES = 1048576;
+
+	/**
 	 * Media Library discovery.
 	 *
 	 * @var Media_Discovery
@@ -123,15 +134,66 @@ final class Queue_Runner {
 	private $shutdown_registered = false;
 
 	/**
-	 * Sets the discovery service and the clock.
+	 * Analysis of one document row.
 	 *
-	 * @param Media_Discovery|null $discovery Discovery to run; a new one when null.
-	 * @param callable|null        $clock     Returns the time in seconds; microtime( true ) when null.
+	 * @var Document_Analysis
 	 */
-	public function __construct( $discovery = null, $clock = null ) {
-		$this->discovery = $discovery instanceof Media_Discovery ? $discovery : new Media_Discovery();
-		$this->clock     = is_callable( $clock ) ? $clock : static function () {
+	private $analysis;
+
+	/**
+	 * Document repository.
+	 *
+	 * @var Repository
+	 */
+	private $repository;
+
+	/**
+	 * When the current tick's time budget ends (seconds on the clock); 0 for no budget.
+	 *
+	 * @var float
+	 */
+	private $deadline = 0.0;
+
+	/**
+	 * Memory reserved for the shutdown handler while a batch works.
+	 *
+	 * @var string|null
+	 */
+	private $reserve = null;
+
+	/**
+	 * Document analysed by analyse_single(), so a stop can schedule its retry.
+	 *
+	 * @var int
+	 */
+	private $single_document = 0;
+
+	/**
+	 * Raises the memory limit at the start of a batch: wp_raise_memory_limit( 'softglaze_pdft' ).
+	 * Tests pass a stand-in for a host that forbids raising it, because the WordPress test suite
+	 * defines WP_MAX_MEMORY_LIMIT as -1 and the real call then always succeeds.
+	 *
+	 * @var callable
+	 */
+	private $raise_memory;
+
+	/**
+	 * Sets the discovery service, the clock, the analysis and the memory raise.
+	 *
+	 * @param Media_Discovery|null   $discovery    Discovery to run; a new one when null.
+	 * @param callable|null          $clock        Returns the time in seconds; microtime( true ) when null.
+	 * @param Document_Analysis|null $analysis     Analysis of one row; a new one on the same clock when null.
+	 * @param callable|null          $raise_memory Raises the memory limit; wp_raise_memory_limit( 'softglaze_pdft' ) when null.
+	 */
+	public function __construct( $discovery = null, $clock = null, $analysis = null, $raise_memory = null ) {
+		$this->discovery    = $discovery instanceof Media_Discovery ? $discovery : new Media_Discovery();
+		$this->clock        = is_callable( $clock ) ? $clock : static function () {
 			return microtime( true );
+		};
+		$this->analysis     = $analysis instanceof Document_Analysis ? $analysis : new Document_Analysis( null, null, $this->clock );
+		$this->repository   = new Repository();
+		$this->raise_memory = is_callable( $raise_memory ) ? $raise_memory : static function () {
+			return wp_raise_memory_limit( 'softglaze_pdft' );
 		};
 	}
 
@@ -161,8 +223,40 @@ final class Queue_Runner {
 	 * @return void
 	 */
 	public static function analyse_new( $document_id ) {
-		// TODO(Phase 2b): analyse this one document (quick scan, then the full parse within the limits); until then the row stays queued.
-		unset( $document_id );
+		( new self() )->analyse_single( absint( $document_id ) );
+	}
+
+	/**
+	 * Analyses one document behind the same lock as the scan, so it can never be read twice at
+	 * once. While the lock is held elsewhere, the analysis is tried again in a minute.
+	 *
+	 * @param int $document_id Document ID.
+	 * @return string The status stored, 'busy', or '' when nothing was done.
+	 */
+	public function analyse_single( $document_id ) {
+		// An upload on a network-activated site can come before the site's first admin request.
+		Installer::maybe_install();
+		$document_id = absint( $document_id );
+		if ( 0 === $document_id || ! Requirements::analysis_available() ) {
+			return '';
+		}
+
+		if ( ! $this->acquire_lock() ) {
+			self::schedule_single( $document_id );
+			return 'busy';
+		}
+
+		$this->single_document = $document_id;
+		$this->begin_batch();
+		$this->analysis->recover_stale_claims();
+		$status = $this->analysis->analyse_document( $document_id );
+
+		$this->release_lock();
+		$this->single_document = 0;
+		$this->reserve         = null;
+		Scan_Status::clear_totals();
+
+		return $status;
 	}
 
 	/**
@@ -182,6 +276,7 @@ final class Queue_Runner {
 			'cursor'             => self::empty_cursor(),
 			'counts'             => self::empty_counts(),
 			'total'              => 0,
+			'queue_total'        => 0,
 			'started_gmt'        => '',
 			'last_tick_gmt'      => '',
 			'finished_gmt'       => '',
@@ -210,21 +305,23 @@ final class Queue_Runner {
 
 		$mode    = 'analyse_only' === $mode ? 'analyse_only' : 'full';
 		$total   = 'full' === $mode ? $this->discovery->count_pdf_attachments() : 0;
+		$queued  = 'full' === $mode ? 0 : $this->repository->count_statuses( array( 'queued' ) );
 		$now     = $this->gmt();
 		$user_id = absint( $user_id );
 
 		list( $started, $state ) = self::change_state(
-			static function ( array $current ) use ( $mode, $total, $now, $user_id ) {
+			static function ( array $current ) use ( $mode, $total, $queued, $now, $user_id ) {
 				if ( 'idle' !== $current['phase'] ) {
 					return null;
 				}
 				$next                       = self::default_state();
 				$next['run_id']             = wp_generate_password( 12, false );
 				$next['phase']              = 'full' === $mode ? 'discover_media' : 'analyse';
-				$next['step']               = 'full' === $mode ? 'attachments' : '';
+				$next['step']               = 'full' === $mode ? 'attachments' : 'files';
 				$next['mode']               = $mode;
 				$next['requested_by']       = $user_id;
 				$next['total']              = $total;
+				$next['queue_total']        = $queued;
 				$next['started_gmt']        = $now;
 				$next['last_full_scan_gmt'] = $current['last_full_scan_gmt'];
 				return $next;
@@ -313,15 +410,13 @@ final class Queue_Runner {
 			return self::outcome( 'busy', $state );
 		}
 
-		if ( ! $this->shutdown_registered ) {
-			register_shutdown_function( array( $this, 'on_shutdown' ) );
-			$this->shutdown_registered = true;
-		}
-		wp_raise_memory_limit( 'softglaze_pdft' );
-		$budget   = $this->time_budget( $driver );
-		$deadline = $budget > 0 ? $this->now() + $budget : 0.0;
+		$this->begin_batch();
+		$budget         = $this->time_budget( $driver );
+		$deadline       = $budget > 0 ? $this->now() + $budget : 0.0;
+		$this->deadline = $deadline;
 
-		// TODO(Phase 2b): requeue `scanning` claims older than 10 minutes, then fail a file on its second stop (blueprint section 5.5).
+		// A claim older than ten minutes belongs to a worker that stopped: a working one refreshes the lock after every file.
+		$this->analysis->recover_stale_claims();
 
 		$result = 'worked';
 		$state  = self::get_state();
@@ -362,6 +457,7 @@ final class Queue_Runner {
 		}
 
 		$this->release_lock();
+		$this->reserve = null;
 		Scan_Status::clear_totals();
 
 		if ( 'idle' === self::get_state()['phase'] ) {
@@ -504,19 +600,136 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Shutdown handler of a tick: when PHP stops while this runner holds the lock (a fatal
-	 * error), the lock is released and the next batch scheduled, so the scan does not wait five
-	 * minutes for the lock to expire.
+	 * Shutdown handler of a batch, registered once per runner at the batch's start. When PHP
+	 * stops while this runner holds the lock: after a fatal error (memory exhaustion and timeouts
+	 * included) the document being parsed is recorded as stopped (blueprint section 5.5), then the
+	 * lock is released and the next batch scheduled, so the scan does not wait five minutes for
+	 * the lock to expire.
 	 *
+	 * @param array|null $error The last error; error_get_last() when null (as PHP calls it).
 	 * @return void
 	 */
-	public function on_shutdown() {
-		// TODO(Phase 2b): when error_get_last() is fatal and softglaze_pdft_current_doc is set, mark that document failed with reason `fatal` and clear the marker.
+	public function on_shutdown( $error = null ) {
+		// Freed first: after "Allowed memory size exhausted" this is the only free memory under the limit.
+		$this->reserve = null;
 		if ( ! $this->holds_lock() ) {
 			return;
 		}
+
+		$error = null === $error ? error_get_last() : $error;
+		if ( is_array( $error ) && isset( $error['type'] ) && in_array( (int) $error['type'], self::FATAL_ERRORS, true ) ) {
+			$status = Document_Analysis::record_stop( 'fatal' );
+			if ( 'queued' === $status && $this->single_document > 0 ) {
+				self::schedule_single( $this->single_document );
+			}
+			Scan_Status::clear_totals();
+		}
+
 		$this->release_lock();
 		$this->ensure_next_tick();
+	}
+
+	/**
+	 * Prepares a batch: the shutdown handler (once per runner), the memory limit raised in the
+	 * plugin's own context (the limit in force afterwards is what the headroom check reads), and
+	 * the memory reserve.
+	 *
+	 * @return void
+	 */
+	private function begin_batch() {
+		if ( ! $this->shutdown_registered ) {
+			register_shutdown_function( array( $this, 'on_shutdown' ) );
+			$this->shutdown_registered = true;
+		}
+		// The return value is not used: the headroom check reads the limit in force (Pdf_Analyser::memory_available()).
+		call_user_func( $this->raise_memory );
+		$this->reserve = str_repeat( ' ', self::RESERVE_BYTES );
+	}
+
+	/**
+	 * Schedules softglaze_pdft_analyse_new for one document a minute from now, unless it is
+	 * already scheduled.
+	 *
+	 * @param int $document_id Document ID.
+	 * @return void
+	 */
+	private static function schedule_single( $document_id ) {
+		$args = array( (int) $document_id );
+		if ( false === wp_next_scheduled( self::ANALYSE_NEW_HOOK, $args ) ) {
+			wp_schedule_single_event( time() + 60, self::ANALYSE_NEW_HOOK, $args );
+		}
+	}
+
+	/**
+	 * Analyses up to $limit rows in the given statuses after a cursor, checking the time budget
+	 * between files (at least one file per unit, so a scan always moves) and refreshing the lock
+	 * after each file, because one file can take long.
+	 *
+	 * @param int      $after_id Cursor: the last document ID handled.
+	 * @param int      $limit    Most files in this unit.
+	 * @param string[] $statuses Statuses to read.
+	 * @return array{cursor: int, add: array<string, int>, done: bool}
+	 */
+	private function analyse_rows( $after_id, $limit, array $statuses ) {
+		$rows    = $this->repository->rows_after( $after_id, $limit, $statuses );
+		$cursor  = absint( $after_id );
+		$add     = array(
+			'analysed' => 0,
+			'failed'   => 0,
+			'skipped'  => 0,
+		);
+		$stopped = false;
+		$done    = 0;
+
+		foreach ( $rows as $row ) {
+			if ( $done > 0 && $this->deadline > 0 && $this->now() >= $this->deadline ) {
+				$stopped = true;
+				break;
+			}
+			$status = $this->analysis->analyse_row( $row );
+			$cursor = (int) $row['id'];
+			++$done;
+			if ( '' !== $status ) {
+				++$add[ self::count_key( $status ) ];
+			}
+			if ( ! $this->refresh_lock() ) {
+				$stopped = true;
+				break;
+			}
+		}
+
+		return array(
+			'cursor' => $cursor,
+			'add'    => $add,
+			'done'   => ! $stopped && count( $rows ) < $limit,
+		);
+	}
+
+	/**
+	 * Prepares the analyse phase: a full scan first requeues the rows read with an older signal
+	 * set (blueprint section 5.7). Returns how many rows wait, for the progress bar.
+	 *
+	 * @param string $mode 'full' or 'analyse_only'.
+	 * @return int
+	 */
+	private function begin_analysis( $mode ) {
+		if ( 'full' === $mode ) {
+			$this->repository->requeue_old_signals( SOFTGLAZE_PDFT_SIGNALS_VERSION );
+		}
+		return $this->repository->count_statuses( array( 'queued' ) );
+	}
+
+	/**
+	 * Which run counter a stored status adds to.
+	 *
+	 * @param string $status Scan status.
+	 * @return string
+	 */
+	private static function count_key( $status ) {
+		if ( 'analysed' === $status ) {
+			return 'analysed';
+		}
+		return in_array( $status, array( 'corrupt', 'encrypted', 'failed', 'not_pdf' ), true ) ? 'failed' : 'skipped';
 	}
 
 	/**
@@ -555,17 +768,43 @@ final class Queue_Runner {
 				break;
 
 			case 'discover_links':
-				// TODO(Phase 3): one unit of linked-PDF discovery (50 posts per query, then menus and widgets) with the post and menu-item cursors.
-				$change['phase'] = 'analyse';
+				// TODO(Phase 3): one unit of linked-PDF discovery (50 posts per query, then menus and widgets) with the post and menu-item cursors; keep calling begin_analysis() where it moves on.
+				$change['phase']              = 'analyse';
+				$change['step']               = 'files';
+				$change['set']['queue_total'] = $this->begin_analysis( $state['mode'] );
 				break;
 
 			case 'analyse':
-				// TODO(Phase 2b): analyse up to batch_size queued files per unit; until then every row stays `queued`.
-				$change['phase'] = 'finishing';
+				// Without zlib, iconv or the parser files the rows stay queued and the screen says why (section 5.6).
+				if ( ! Requirements::analysis_available() ) {
+					$change['phase'] = 'finishing';
+					$change['step']  = '';
+					break;
+				}
+				if ( 'files' !== $state['step'] ) {
+					// A state saved before the step existed.
+					$change['step']               = 'files';
+					$change['set']['queue_total'] = $this->begin_analysis( $state['mode'] );
+				}
+				$work                         = $this->analyse_rows( $state['cursor']['document'], max( 1, (int) Settings::get( 'batch_size' ) ), array( 'queued' ) );
+				$change['cursor']['document'] = $work['cursor'];
+				$change['add']                = $work['add'];
+				if ( $work['done'] ) {
+					$change['phase'] = 'finishing';
+					$change['step']  = '';
+				}
 				break;
 
 			case 'finishing':
-				// TODO(Phase 2b): retry the deferred_memory files once before the run ends.
+				// One more pass before the run ends: files deferred for memory get their retry, and files queued behind the cursor (requeued after a stop, or uploaded during the run) are read.
+				if ( Requirements::analysis_available() ) {
+					$work                         = $this->analyse_rows( $state['cursor']['deferred'], max( 1, (int) Settings::get( 'batch_size' ) ), array( 'queued', 'deferred_memory' ) );
+					$change['cursor']['deferred'] = $work['cursor'];
+					$change['add']                = $work['add'];
+					if ( ! $work['done'] ) {
+						break;
+					}
+				}
 				$change['phase']               = 'idle';
 				$change['set']['finished_gmt'] = $this->gmt();
 				if ( 'full' === $state['mode'] ) {
@@ -685,11 +924,12 @@ final class Queue_Runner {
 		$state['rev']          = absint( $state['rev'] );
 		$state['run_id']       = is_string( $state['run_id'] ) && preg_match( '/^[A-Za-z0-9]{0,12}$/', $state['run_id'] ) ? $state['run_id'] : '';
 		$state['phase']        = in_array( $state['phase'], self::PHASES, true ) ? $state['phase'] : 'idle';
-		$state['step']         = in_array( $state['step'], array( '', 'attachments', 'missing' ), true ) ? $state['step'] : '';
+		$state['step']         = in_array( $state['step'], array( '', 'attachments', 'missing', 'files' ), true ) ? $state['step'] : '';
 		$state['mode']         = 'analyse_only' === $state['mode'] ? 'analyse_only' : 'full';
 		$state['paused']       = true === $state['paused'];
 		$state['requested_by'] = absint( $state['requested_by'] );
 		$state['total']        = absint( $state['total'] );
+		$state['queue_total']  = absint( $state['queue_total'] );
 		$state['cursor']       = self::int_fields( self::empty_cursor(), $state['cursor'] );
 		$state['counts']       = self::int_fields( self::empty_counts(), $state['counts'] );
 		foreach ( array( 'started_gmt', 'last_tick_gmt', 'finished_gmt', 'last_full_scan_gmt' ) as $key ) {
@@ -717,8 +957,8 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Cursor fields: last attachment ID, last document ID of the missing pass, last post ID and
-	 * last menu item ID.
+	 * Cursor fields: last attachment ID, last document ID of the missing pass, last post ID, last
+	 * menu item ID, last document ID analysed, and last document ID of the finishing pass.
 	 *
 	 * @return array<string, int>
 	 */
@@ -728,6 +968,8 @@ final class Queue_Runner {
 			'missing'    => 0,
 			'post'       => 0,
 			'menu_item'  => 0,
+			'document'   => 0,
+			'deferred'   => 0,
 		);
 	}
 

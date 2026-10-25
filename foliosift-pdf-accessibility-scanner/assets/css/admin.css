@@ -335,6 +335,52 @@
 	line-height: 1.2;
 }
 
+/* Signals and the files that could not be read */
+
+.softglaze-pdft-signals .softglaze-pdft-stats {
+	grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+
+.softglaze-pdft-analysis-off {
+	padding: var(--softglaze-pdft-space-3) var(--softglaze-pdft-space-4);
+	border-left: 4px solid var(--softglaze-pdft-warning);
+	background: #fffbeb;
+	color: var(--softglaze-pdft-slate-900);
+}
+
+.softglaze-pdft-signal-note {
+	margin-top: var(--softglaze-pdft-space-4);
+	color: var(--softglaze-pdft-slate-600);
+}
+
+.softglaze-pdft-unreadable-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.softglaze-pdft-unreadable-list li {
+	display: grid;
+	grid-template-columns: minmax(10em, 1fr) minmax(8em, max-content) 2fr;
+	gap: var(--softglaze-pdft-space-1) var(--softglaze-pdft-space-4);
+	margin: 0;
+	padding: var(--softglaze-pdft-space-2) 0;
+	border-bottom: 1px solid var(--softglaze-pdft-slate-200);
+}
+
+.softglaze-pdft-file {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.softglaze-pdft-file-status {
+	color: var(--softglaze-pdft-slate-900);
+}
+
+.softglaze-pdft-file-reason {
+	color: var(--softglaze-pdft-slate-600);
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.softglaze-pdft-progress-bar::-webkit-progress-value {
 		transition: none;
@@ -352,5 +398,9 @@
 
 	.softglaze-pdft-facts dd {
 		margin-bottom: var(--softglaze-pdft-space-2);
+	}
+
+	.softglaze-pdft-unreadable-list li {
+		grid-template-columns: 1fr;
 	}
 }
