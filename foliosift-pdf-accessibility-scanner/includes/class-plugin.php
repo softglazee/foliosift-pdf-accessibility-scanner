@@ -61,8 +61,9 @@ final class Plugin {
 	/**
 	 * Registers the hooks for this request.
 	 *
-	 * Front-end pages get no output and no behaviour: only the setting's registration (so that
-	 * update_option() is validated wherever it runs) and the new-site install hook.
+	 * Front-end pages get no output: only the setting's registration (so that update_option() is
+	 * validated wherever it runs), the new-site install hook, the REST route, the cron callbacks
+	 * and the upload hook, none of which prints anything.
 	 *
 	 * @return void
 	 */
@@ -74,10 +75,13 @@ final class Plugin {
 
 		Settings::register_hooks();
 		Installer::register_hooks();
+		Queue_Runner::register_hooks();
+		Media_Discovery::register_hooks();
+		Rest\Scan_Controller::register_hooks();
 
-		// TODO(Phase 1b): REST routes, cron callbacks and the upload hook.
 		if ( is_admin() ) {
 			( new Admin\Menu() )->register();
+			Admin\Actions::register_hooks();
 		}
 	}
 
@@ -100,11 +104,58 @@ final class Plugin {
 	}
 
 	/**
-	 * Deactivation callback.
+	 * Deactivation callback (blueprint section 16). Data stays.
+	 *
+	 * On network deactivation every site of this network that has the plugin's tables is
+	 * handled, 100 sites per query.
+	 *
+	 * @param bool $network_wide Whether the plugin is being deactivated for the whole network.
+	 * @return void
+	 */
+	public static function deactivate( $network_wide = false ) {
+		if ( ! is_multisite() || ! $network_wide ) {
+			self::deactivate_site();
+			return;
+		}
+
+		$offset = 0;
+		do {
+			$site_ids = get_sites(
+				array(
+					'fields'     => 'ids',
+					'number'     => 100,
+					'offset'     => $offset,
+					'network_id' => get_current_network_id(),
+				)
+			);
+			foreach ( $site_ids as $site_id ) {
+				switch_to_blog( (int) $site_id );
+				if ( false !== get_option( Installer::VERSION_OPTION ) ) {
+					self::deactivate_site();
+				}
+				restore_current_blog();
+			}
+			$offset   += 100;
+			$page_full = 100 === count( $site_ids );
+		} while ( $page_full );
+	}
+
+	/**
+	 * Deactivation on the current site: pauses a running scan, removes every event of the three
+	 * cron hooks, deletes the lock and the current-document marker.
+	 *
+	 * The hooks are cleared with wp_unschedule_hook(), not wp_clear_scheduled_hook(): the second removes only the
+	 * events whose arguments match, so the per-document softglaze_pdft_analyse_new events
+	 * (scheduled with array( $document_id )) would stay behind.
 	 *
 	 * @return void
 	 */
-	public static function deactivate() {
-		// TODO(Phase 1b): clear the three cron hooks, release the lock and pause the scan.
+	private static function deactivate_site() {
+		( new Queue_Runner() )->pause();
+		foreach ( Queue_Runner::CRON_HOOKS as $hook ) {
+			wp_unschedule_hook( $hook );
+		}
+		Queue_Runner::delete_lock();
+		delete_option( Queue_Runner::CURRENT_DOC_OPTION );
 	}
 }

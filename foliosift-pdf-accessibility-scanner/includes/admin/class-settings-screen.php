@@ -134,6 +134,7 @@ final class Settings_Screen {
 		?>
 		<div class="wrap softglaze-pdft-wrap">
 			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
+			<?php Menu::render_tabs( 'settings' ); ?>
 			<?php settings_errors(); ?>
 			<h2><?php esc_html_e( 'Foliosift Settings', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
 			<form method="post" action="options.php" class="softglaze-pdft-settings-form">

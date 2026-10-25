@@ -38,6 +38,13 @@ final class Media_Discovery {
 	private $repository;
 
 	/**
+	 * Attachments (and missing-pass rows) per unit; PAGE_SIZE unless a test asks for smaller units.
+	 *
+	 * @var int
+	 */
+	private $page_size;
+
+	/**
 	 * The resolved uploads folder, computed once per instance.
 	 *
 	 * @var string|null
@@ -45,12 +52,101 @@ final class Media_Discovery {
 	private $uploads_base = null;
 
 	/**
-	 * Sets the repository.
+	 * Sets the repository and the unit size.
 	 *
 	 * @param Repository|null $repository Repository to write through; a new one when null.
+	 * @param int             $page_size  Attachments per unit, 1 to PAGE_SIZE.
 	 */
-	public function __construct( $repository = null ) {
+	public function __construct( $repository = null, $page_size = self::PAGE_SIZE ) {
 		$this->repository = $repository instanceof Repository ? $repository : new Repository();
+		$this->page_size  = min( self::PAGE_SIZE, max( 1, absint( $page_size ) ) );
+	}
+
+	/**
+	 * Hooks the upload handler. It runs on every request type, because PDFs also arrive through
+	 * the REST media endpoint and WP-CLI.
+	 *
+	 * @return void
+	 */
+	public static function register_hooks() {
+		add_action( 'add_attachment', array( __CLASS__, 'on_add_attachment' ) );
+	}
+
+	/**
+	 * A new PDF upload is listed at once as `queued`, and its analysis is scheduled a minute
+	 * later (blueprint section 5.7) so the upload itself never waits for it.
+	 *
+	 * @param int $attachment_id New attachment ID.
+	 * @return void
+	 */
+	public static function on_add_attachment( $attachment_id ) {
+		$attachment_id = absint( $attachment_id );
+		if ( 'application/pdf' !== get_post_mime_type( $attachment_id ) ) {
+			return;
+		}
+
+		// A site of a network-activated install may get its first upload before its first admin request.
+		Installer::maybe_install();
+
+		$document_id = ( new self() )->record_attachment( $attachment_id );
+		if ( false === $document_id ) {
+			return;
+		}
+		Scan_Status::clear_totals();
+
+		if ( ! Settings::get( 'auto_analyse_uploads' ) ) {
+			return;
+		}
+		$args = array( (int) $document_id );
+		if ( false === wp_next_scheduled( Queue_Runner::ANALYSE_NEW_HOOK, $args ) ) {
+			wp_schedule_single_event( time() + 60, Queue_Runner::ANALYSE_NEW_HOOK, $args );
+		}
+	}
+
+	/**
+	 * Records one PDF attachment: a new row is `queued`; a known row gets its facts updated and
+	 * keeps its scan status.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return int|false Document ID.
+	 */
+	public function record_attachment( $attachment_id ) {
+		$attachment_id = absint( $attachment_id );
+		$facts         = $this->facts( $attachment_id );
+		if ( null === $facts ) {
+			return false;
+		}
+
+		if ( null === $this->repository->get_by_attachment( $attachment_id ) ) {
+			$facts['source']         = 'media';
+			$facts['scan_status']    = 'queued';
+			$facts['url_hash']       = Repository::attachment_key( $attachment_id );
+			$facts['first_seen_gmt'] = current_time( 'mysql', true );
+		}
+
+		return $this->repository->upsert( $facts );
+	}
+
+	/**
+	 * How many PDF attachments discovery will page through, for the progress bar.
+	 *
+	 * @return int
+	 */
+	public function count_pdf_attachments() {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the same ID-range condition as the discovery pages; read once per scan start.
+		$count = $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM %i WHERE post_type = %s AND post_mime_type = %s AND post_status <> %s',
+				$wpdb->posts,
+				'attachment',
+				'application/pdf',
+				'trash'
+			)
+		);
+
+		return absint( $count );
 	}
 
 	/**
@@ -70,7 +166,7 @@ final class Media_Discovery {
 			'processed' => count( $ids ),
 			'inserted'  => 0,
 			'updated'   => 0,
-			'done'      => count( $ids ) < self::PAGE_SIZE,
+			'done'      => count( $ids ) < $this->page_size,
 		);
 		if ( empty( $ids ) ) {
 			return $result;
@@ -121,12 +217,12 @@ final class Media_Discovery {
 	 * @return array{cursor: int, marked: int, done: bool}
 	 */
 	public function mark_missing_page( $cursor ) {
-		$page = $this->repository->find_orphaned_media( absint( $cursor ), self::PAGE_SIZE );
+		$page = $this->repository->find_orphaned_media( absint( $cursor ), $this->page_size );
 
 		return array(
 			'cursor' => $page['last_id'],
 			'marked' => $this->repository->mark_missing( $page['ids'] ),
-			'done'   => $page['examined'] < self::PAGE_SIZE,
+			'done'   => $page['examined'] < $this->page_size,
 		);
 	}
 
@@ -185,7 +281,7 @@ final class Media_Discovery {
 				'application/pdf',
 				'trash',
 				$cursor,
-				self::PAGE_SIZE
+				$this->page_size
 			)
 		);
 

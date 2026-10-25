@@ -1,0 +1,292 @@
+/**
+ * Foliosift Overview tab: runs the scan from this window, one request at a time.
+ *
+ * The page works without this file: Start, Pause and Resume are admin-post forms and the
+ * background batches run through WP-Cron. When this file runs, it sends the same actions to
+ * the REST route softglaze-pdft/v1/scan instead, and while a scan is running it asks the server
+ * for one batch ("tick") at a time. The next request is sent 3 seconds after the previous
+ * answer arrives, never on a fixed timer, so a slow batch can never pile up requests on a
+ * shared host. It stops when the scan is idle or paused, while the tab is hidden, and after
+ * three failed requests in a row.
+ *
+ * Data comes from window.softglazePdftScan (printed with wp_add_inline_script()); every
+ * sentence shown here is translated on the server.
+ */
+( function () {
+	'use strict';
+
+	var config = window.softglazePdftScan;
+	var box = document.getElementById( 'softglaze-pdft-scan' );
+
+	if ( ! config || ! box || ! window.fetch ) {
+		return;
+	}
+
+	var TICK_DELAY_MS = 3000;
+	var MAX_ERRORS = 3;
+
+	var scan = config.scan;
+	var inFlight = false;
+	var queuedAction = null;
+	var timer = null;
+	var errors = 0;
+
+	var progress = box.querySelector( '[role="progressbar"]' );
+	var meter = box.querySelector( 'progress' );
+	var message = document.getElementById( 'softglaze-pdft-scan-message' );
+	var stopped = box.querySelector( '.softglaze-pdft-scan-stopped' );
+	var buttons = {
+		start: box.querySelector( '[data-softglaze-pdft-button="start"]' ),
+		pause: box.querySelector( '[data-softglaze-pdft-button="pause"]' ),
+		resume: box.querySelector( '[data-softglaze-pdft-button="resume"]' ),
+		retry: box.querySelector( '[data-softglaze-pdft-button="retry"]' )
+	};
+
+	/**
+	 * Sets the text of every element marked with data-softglaze-pdft-field="name".
+	 */
+	function setField( name, text ) {
+		var nodes = document.querySelectorAll( '[data-softglaze-pdft-field="' + name + '"]' );
+		for ( var i = 0; i < nodes.length; i++ ) {
+			if ( nodes[ i ].textContent !== text ) {
+				nodes[ i ].textContent = text;
+			}
+		}
+	}
+
+	/**
+	 * Shows the buttons that fit the scan and keeps keyboard focus on a visible one.
+	 */
+	function updateButtons() {
+		var focused = document.activeElement;
+		var focusLost = false;
+		var wanted = {
+			start: scan.idle,
+			pause: scan.running,
+			resume: scan.paused
+		};
+
+		Object.keys( wanted ).forEach( function ( key ) {
+			var button = buttons[ key ];
+			if ( ! button ) {
+				return;
+			}
+			if ( ! wanted[ key ] && focused === button ) {
+				focusLost = true;
+			}
+			button.hidden = ! wanted[ key ];
+			button.disabled = false;
+		} );
+
+		if ( focusLost ) {
+			Object.keys( wanted ).some( function ( key ) {
+				if ( wanted[ key ] && buttons[ key ] ) {
+					buttons[ key ].focus();
+					return true;
+				}
+				return false;
+			} );
+		}
+	}
+
+	/**
+	 * Updates the screen from one response body (or the data printed with the page).
+	 */
+	function render( body ) {
+		scan = body.scan;
+
+		progress.setAttribute( 'aria-valuemax', String( scan.progress.max ) );
+		progress.setAttribute( 'aria-valuenow', String( scan.progress.value ) );
+		progress.setAttribute( 'aria-valuetext', scan.progress.text );
+		if ( meter ) {
+			meter.max = scan.progress.max;
+			meter.value = scan.progress.value;
+		}
+
+		// Only a changed sentence is written, so the polite live region speaks only when something changed.
+		if ( message.textContent !== scan.message ) {
+			message.textContent = scan.message;
+		}
+
+		var note = box.querySelector( '[data-softglaze-pdft-field="note"]' );
+		if ( note ) {
+			note.textContent = body.note || '';
+			note.hidden = ! body.note;
+		}
+
+		setField( 'state_label', scan.state_label );
+		setField( 'started_text', scan.started_text || currentText( 'started_text' ) );
+		setField( 'last_tick_text', scan.last_tick_text || currentText( 'last_tick_text' ) );
+		setField( 'last_full_scan_text', scan.last_full_scan_text );
+		setField( 'next_tick_text', scan.next_tick_text );
+
+		if ( body.totals ) {
+			renderTotals( body.totals );
+		}
+
+		updateButtons();
+	}
+
+	/**
+	 * The current text of a field, so an empty value from the server keeps the printed placeholder.
+	 */
+	function currentText( name ) {
+		var node = document.querySelector( '[data-softglaze-pdft-field="' + name + '"]' );
+		return node ? node.textContent : '';
+	}
+
+	/**
+	 * A number in the page language, as the server prints it with number_format_i18n().
+	 */
+	function formatNumber( value ) {
+		try {
+			return Number( value ).toLocaleString( document.documentElement.lang || undefined );
+		} catch ( error ) {
+			return String( value );
+		}
+	}
+
+	/**
+	 * Updates the numbers marked with data-softglaze-pdft-count="found", "source:x" or "status:x".
+	 */
+	function renderTotals( totals ) {
+		var nodes = document.querySelectorAll( '[data-softglaze-pdft-count]' );
+		for ( var i = 0; i < nodes.length; i++ ) {
+			var key = nodes[ i ].getAttribute( 'data-softglaze-pdft-count' );
+			var value = 0;
+			if ( 'found' === key ) {
+				value = totals.found;
+			} else if ( 0 === key.indexOf( 'source:' ) ) {
+				value = totals.sources[ key.slice( 7 ) ] || 0;
+			} else if ( 0 === key.indexOf( 'status:' ) ) {
+				value = totals.statuses[ key.slice( 7 ) ] || 0;
+			}
+			var text = formatNumber( value );
+			if ( nodes[ i ].textContent !== text ) {
+				nodes[ i ].textContent = text;
+			}
+		}
+	}
+
+	function clearTimer() {
+		if ( null !== timer ) {
+			window.clearTimeout( timer );
+			timer = null;
+		}
+	}
+
+	/**
+	 * Plans the next batch, 3 seconds from now, when the scan runs and this tab is visible.
+	 */
+	function scheduleTick() {
+		clearTimer();
+		if ( inFlight || ! scan.running || errors >= MAX_ERRORS || 'visible' !== document.visibilityState ) {
+			return;
+		}
+		timer = window.setTimeout( function () {
+			timer = null;
+			send( 'tick' );
+		}, TICK_DELAY_MS );
+	}
+
+	function showStopped() {
+		clearTimer();
+		setField( 'stopped', config.i18n.stopped );
+		stopped.hidden = false;
+	}
+
+	/**
+	 * Sends one action. While a request is in flight nothing else is sent: a button press waits
+	 * for the answer, and a tick is simply not sent.
+	 */
+	function send( action ) {
+		if ( inFlight ) {
+			if ( 'tick' !== action ) {
+				queuedAction = action;
+			}
+			return;
+		}
+
+		clearTimer();
+		inFlight = true;
+
+		window.fetch( config.restUrl, {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': config.nonce
+			},
+			body: JSON.stringify( { action: action } )
+		} )
+			.then( function ( response ) {
+				return response.json().then( function ( body ) {
+					if ( ! response.ok || ! body || ! body.scan ) {
+						throw new Error( 'Request failed' );
+					}
+					return body;
+				} );
+			} )
+			.then( function ( body ) {
+				errors = 0;
+				stopped.hidden = true;
+				render( body );
+			} )
+			.catch( function () {
+				errors++;
+				if ( errors >= MAX_ERRORS ) {
+					showStopped();
+				} else {
+					setField( 'note', config.i18n.failed );
+					var note = box.querySelector( '[data-softglaze-pdft-field="note"]' );
+					if ( note ) {
+						note.hidden = false;
+					}
+				}
+			} )
+			.then( function () {
+				inFlight = false;
+				if ( null !== queuedAction ) {
+					var next = queuedAction;
+					queuedAction = null;
+					send( next );
+					return;
+				}
+				scheduleTick();
+			} );
+	}
+
+	// The form buttons send their action through REST; without this script they submit the form.
+	[ 'start', 'pause', 'resume' ].forEach( function ( key ) {
+		var button = buttons[ key ];
+		if ( ! button ) {
+			return;
+		}
+		button.addEventListener( 'click', function ( event ) {
+			event.preventDefault();
+			if ( 'pause' === key ) {
+				clearTimer();
+			}
+			send( key );
+		} );
+	} );
+
+	if ( buttons.retry ) {
+		buttons.retry.addEventListener( 'click', function () {
+			errors = 0;
+			stopped.hidden = true;
+			send( 'tick' );
+		} );
+	}
+
+	document.addEventListener( 'visibilitychange', function () {
+		if ( 'visible' === document.visibilityState ) {
+			scheduleTick();
+		} else {
+			clearTimer();
+		}
+	} );
+
+	render( { scan: scan, totals: config.totals, note: '' } );
+	scheduleTick();
+}() );

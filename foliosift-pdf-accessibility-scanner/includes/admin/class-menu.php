@@ -8,14 +8,13 @@
 namespace SoftGlaze\PdfTriage\Admin;
 
 use SoftGlaze\PdfTriage\Plugin;
-use SoftGlaze\PdfTriage\Requirements;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 /**
- * Registers the admin page and loads its stylesheet on that page only.
+ * Registers the admin page, routes its tabs and loads its assets on that page only.
  */
 final class Menu {
 
@@ -25,11 +24,26 @@ final class Menu {
 	const SLUG = 'softglaze-pdft';
 
 	/**
+	 * Tabs that exist, in the order of the tabs bar: key => URL value of `tab` ('' for the default).
+	 */
+	const TABS = array(
+		'overview' => '',
+		'settings' => 'settings',
+	);
+
+	/**
 	 * The hook suffix add_media_page() returned, compared on admin_enqueue_scripts.
 	 *
 	 * @var string
 	 */
 	private $hook_suffix = '';
+
+	/**
+	 * The Overview tab.
+	 *
+	 * @var Overview_Screen
+	 */
+	private $overview_screen;
 
 	/**
 	 * The Settings tab.
@@ -42,6 +56,7 @@ final class Menu {
 	 * Creates the tab screens.
 	 */
 	public function __construct() {
+		$this->overview_screen = new Overview_Screen();
 		$this->settings_screen = new Settings_Screen();
 	}
 
@@ -77,7 +92,8 @@ final class Menu {
 	}
 
 	/**
-	 * Loads the stylesheet on this plugin's screen and nowhere else.
+	 * Loads the stylesheet on this plugin's screen and nowhere else, and the scan script on its
+	 * Overview tab only.
 	 *
 	 * @param string $hook_suffix The current admin page's hook suffix.
 	 * @return void
@@ -92,6 +108,23 @@ final class Menu {
 			SOFTGLAZE_PDFT_URL . 'assets/css/admin.css',
 			array(),
 			SOFTGLAZE_PDFT_VERSION
+		);
+
+		if ( 'overview' !== self::current_tab() ) {
+			return;
+		}
+
+		wp_enqueue_script(
+			'softglaze-pdft-admin',
+			SOFTGLAZE_PDFT_URL . 'assets/js/admin.js',
+			array(),
+			SOFTGLAZE_PDFT_VERSION,
+			array( 'in_footer' => true )
+		);
+		wp_add_inline_script(
+			'softglaze-pdft-admin',
+			'window.softglazePdftScan = ' . wp_json_encode( Overview_Screen::script_data() ) . ';',
+			'before'
 		);
 	}
 
@@ -110,73 +143,48 @@ final class Menu {
 			return;
 		}
 
-		// TODO(Phase 1b): the tabs bar (Overview, Settings) and the Overview tab replace this requirements view.
-		$checks    = Requirements::checks();
-		$available = Requirements::analysis_available();
-		$notices   = self::third_party_notices();
-		?>
-		<div class="wrap softglaze-pdft-wrap">
-			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
-
-			<section class="softglaze-pdft-card softglaze-pdft-requirements <?php echo esc_attr( $available ? 'is-ok' : 'is-missing' ); ?>" aria-labelledby="softglaze-pdft-requirements-title">
-				<h2 id="softglaze-pdft-requirements-title"><?php esc_html_e( 'Requirements', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
-				<p class="softglaze-pdft-status">
-					<span class="dashicons <?php echo esc_attr( $available ? 'dashicons-yes-alt' : 'dashicons-warning' ); ?>" aria-hidden="true"></span>
-					<?php
-					if ( $available ) {
-						esc_html_e( 'This server can read PDF files with the bundled parser.', 'foliosift-pdf-accessibility-scanner' );
-					} else {
-						esc_html_e( 'PDF analysis is off because a requirement below is missing.', 'foliosift-pdf-accessibility-scanner' );
-					}
-					?>
-				</p>
-				<ul class="softglaze-pdft-checklist">
-					<?php foreach ( $checks as $check ) : ?>
-						<li class="<?php echo esc_attr( $check['met'] ? 'is-met' : 'is-missing' ); ?>">
-							<span class="dashicons <?php echo esc_attr( $check['met'] ? 'dashicons-yes' : 'dashicons-no' ); ?>" aria-hidden="true"></span>
-							<span class="softglaze-pdft-check-label"><?php echo esc_html( $check['label'] ); ?>:</span>
-							<strong><?php echo $check['met'] ? esc_html__( 'Available', 'foliosift-pdf-accessibility-scanner' ) : esc_html__( 'Missing', 'foliosift-pdf-accessibility-scanner' ); ?></strong>
-							<span class="softglaze-pdft-check-help"><?php echo esc_html( $check['help'] ); ?></span>
-						</li>
-					<?php endforeach; ?>
-				</ul>
-			</section>
-
-			<section class="softglaze-pdft-card softglaze-pdft-credits" aria-labelledby="softglaze-pdft-credits-title">
-				<h2 id="softglaze-pdft-credits-title"><?php esc_html_e( 'Bundled libraries', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
-				<?php if ( empty( $notices ) ) : ?>
-					<p><?php esc_html_e( 'The file licenses/third-party-notices.txt is missing from the plugin folder.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
-				<?php else : ?>
-					<?php foreach ( $notices as $lines ) : ?>
-						<?php if ( 1 === count( $lines ) ) : ?>
-							<p><?php echo esc_html( $lines[0] ); ?></p>
-						<?php else : ?>
-							<h3><?php echo esc_html( $lines[0] ); ?></h3>
-							<ul class="softglaze-pdft-credit-list">
-								<?php foreach ( array_slice( $lines, 1 ) as $line ) : ?>
-									<li><?php echo esc_html( $line ); ?></li>
-								<?php endforeach; ?>
-							</ul>
-						<?php endif; ?>
-					<?php endforeach; ?>
-				<?php endif; ?>
-			</section>
-
-			<?php self::render_footer(); ?>
-		</div>
-		<?php
+		$this->overview_screen->render();
 	}
 
 	/**
 	 * The tab requested in the URL, limited to the tabs that exist.
 	 *
-	 * @return string '' for the default view.
+	 * @return string A key of TABS.
 	 */
-	private static function current_tab() {
+	public static function current_tab() {
 		// Read-only view state: the tab only chooses what is shown and changes nothing, so it carries no nonce; the value is allow-listed below.
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 
-		return in_array( $tab, array( 'settings' ), true ) ? $tab : '';
+		$key = array_search( $tab, self::TABS, true );
+		return false === $key ? 'overview' : $key;
+	}
+
+	/**
+	 * Prints the tabs bar.
+	 *
+	 * @param string $current Key of the tab being shown.
+	 * @return void
+	 */
+	public static function render_tabs( $current ) {
+		// TODO(Phase 4): Documents tab. TODO(Phase 6a): Export tab. No phase names the About tab yet.
+		$labels = array(
+			'overview' => __( 'Overview', 'foliosift-pdf-accessibility-scanner' ),
+			'settings' => __( 'Settings', 'foliosift-pdf-accessibility-scanner' ),
+		);
+		?>
+		<nav class="nav-tab-wrapper wp-clearfix softglaze-pdft-tabs" aria-label="<?php esc_attr_e( 'Foliosift sections', 'foliosift-pdf-accessibility-scanner' ); ?>">
+			<?php
+			foreach ( self::TABS as $key => $value ) :
+				$url = admin_url( 'upload.php?page=' . self::SLUG );
+				if ( '' !== $value ) {
+					$url = add_query_arg( 'tab', $value, $url );
+				}
+				$active = $key === $current;
+				?>
+				<a href="<?php echo esc_url( $url ); ?>" class="nav-tab<?php echo $active ? ' nav-tab-active' : ''; ?>"<?php echo $active ? ' aria-current="page"' : ''; ?>><?php echo esc_html( $labels[ $key ] ); ?></a>
+			<?php endforeach; ?>
+		</nav>
+		<?php
 	}
 
 	/**
@@ -211,33 +219,5 @@ final class Menu {
 			</p>
 		</div>
 		<?php
-	}
-
-	/**
-	 * Reads licenses/third-party-notices.txt as blocks of non-empty lines.
-	 *
-	 * The file's first block is its own title, which the screen replaces with a translated heading.
-	 *
-	 * @return array<int, string[]>
-	 */
-	private static function third_party_notices() {
-		if ( ! is_readable( plugin_dir_path( SOFTGLAZE_PDFT_FILE ) . 'licenses/third-party-notices.txt' ) ) {
-			return array();
-		}
-
-		$text = file_get_contents( plugin_dir_path( SOFTGLAZE_PDFT_FILE ) . 'licenses/third-party-notices.txt' );
-		if ( false === $text ) {
-			return array();
-		}
-
-		$blocks = array();
-		foreach ( preg_split( '/\n\s*\n/', str_replace( "\r\n", "\n", trim( $text ) ) ) as $block ) {
-			$lines = array_values( array_filter( array_map( 'trim', explode( "\n", $block ) ), 'strlen' ) );
-			if ( ! empty( $lines ) ) {
-				$blocks[] = $lines;
-			}
-		}
-
-		return array_slice( $blocks, 1 );
 	}
 }
