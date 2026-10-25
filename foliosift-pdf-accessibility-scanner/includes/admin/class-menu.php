@@ -146,13 +146,16 @@ final class Menu {
 	/**
 	 * Prints the not-legal-advice footer that every Foliosift screen carries (blueprint section 2.5).
 	 *
+	 * A div rather than a footer element: inside the main landmark of wp-admin, a footer
+	 * element is exposed as a second contentinfo landmark (axe landmark-contentinfo-is-top-level).
+	 *
 	 * @return void
 	 */
 	public static function render_footer() {
 		$ecfr = '<a href="' . esc_url( 'https://www.ecfr.gov/current/title-28/chapter-I/part-35/subpart-H' ) . '">eCFR</a>';
 		$ada  = '<a href="' . esc_url( 'https://www.ada.gov/resources/2024-03-08-web-rule/' ) . '">ADA.gov</a>';
 		?>
-		<footer class="softglaze-pdft-footer">
+		<div class="softglaze-pdft-footer">
 			<p>
 				<?php
 				echo wp_kses(
@@ -170,7 +173,7 @@ final class Menu {
 				);
 				?>
 			</p>
-		</footer>
+		</div>
 		<?php
 	}
 
