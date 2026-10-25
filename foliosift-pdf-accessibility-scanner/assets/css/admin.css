@@ -1,0 +1,150 @@
+/*
+ * Foliosift admin screens. Loaded only on the plugin's own admin pages.
+ *
+ * Custom properties carry the full plugin prefix: a short prefix such as
+ * --sg- is already used by other products.
+ */
+
+.softglaze-pdft-wrap {
+	--softglaze-pdft-navy: #0f3057;
+	--softglaze-pdft-gold: #e8b64c;
+	--softglaze-pdft-success: #16a34a;
+	--softglaze-pdft-success-text: #15803d;
+	--softglaze-pdft-warning: #b45309;
+	--softglaze-pdft-danger: #dc2626;
+	--softglaze-pdft-danger-text: #b91c1c;
+	--softglaze-pdft-slate-50: #f8fafc;
+	--softglaze-pdft-slate-200: #e2e8f0;
+	--softglaze-pdft-slate-600: #475569;
+	--softglaze-pdft-slate-900: #0f172a;
+	--softglaze-pdft-radius-card: 12px;
+	--softglaze-pdft-radius-control: 8px;
+	--softglaze-pdft-space-1: 4px;
+	--softglaze-pdft-space-2: 8px;
+	--softglaze-pdft-space-3: 12px;
+	--softglaze-pdft-space-4: 16px;
+	--softglaze-pdft-space-5: 24px;
+	--softglaze-pdft-space-6: 32px;
+	--softglaze-pdft-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+
+	max-width: 960px;
+	color: var(--softglaze-pdft-slate-900);
+	font-family: var(--softglaze-pdft-font);
+}
+
+.softglaze-pdft-wrap h1 {
+	color: var(--softglaze-pdft-navy);
+}
+
+.softglaze-pdft-card {
+	margin: var(--softglaze-pdft-space-5) 0;
+	padding: var(--softglaze-pdft-space-4) var(--softglaze-pdft-space-5);
+	background: #fff;
+	border: 1px solid var(--softglaze-pdft-slate-200);
+	border-left: 4px solid var(--softglaze-pdft-gold);
+	border-radius: var(--softglaze-pdft-radius-card);
+}
+
+.softglaze-pdft-card h2 {
+	margin-top: var(--softglaze-pdft-space-2);
+	color: var(--softglaze-pdft-navy);
+}
+
+.softglaze-pdft-card h3 {
+	margin: var(--softglaze-pdft-space-4) 0 var(--softglaze-pdft-space-1);
+	font-size: 1.05em;
+	overflow-wrap: anywhere;
+}
+
+/* Requirements: the text label carries the meaning; colour and icon only repeat it. */
+
+.softglaze-pdft-requirements.is-ok {
+	border-left-color: var(--softglaze-pdft-success);
+	background: #f0fdf4;
+}
+
+.softglaze-pdft-requirements.is-missing {
+	border-left-color: var(--softglaze-pdft-danger);
+	background: #fef2f2;
+}
+
+.softglaze-pdft-status {
+	display: flex;
+	gap: var(--softglaze-pdft-space-2);
+	align-items: flex-start;
+	font-weight: 600;
+}
+
+.softglaze-pdft-requirements.is-ok .softglaze-pdft-status .dashicons {
+	color: var(--softglaze-pdft-success-text);
+}
+
+.softglaze-pdft-requirements.is-missing .softglaze-pdft-status .dashicons {
+	color: var(--softglaze-pdft-danger-text);
+}
+
+.softglaze-pdft-checklist {
+	margin: var(--softglaze-pdft-space-3) 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.softglaze-pdft-checklist li {
+	margin: 0 0 var(--softglaze-pdft-space-3);
+	padding-left: 28px;
+	position: relative;
+}
+
+.softglaze-pdft-checklist .dashicons {
+	position: absolute;
+	left: 0;
+	top: 0;
+}
+
+.softglaze-pdft-checklist .is-met .dashicons,
+.softglaze-pdft-checklist .is-met strong {
+	color: var(--softglaze-pdft-success-text);
+}
+
+.softglaze-pdft-checklist .is-missing .dashicons,
+.softglaze-pdft-checklist .is-missing strong {
+	color: var(--softglaze-pdft-danger-text);
+}
+
+.softglaze-pdft-check-help {
+	display: block;
+	color: var(--softglaze-pdft-slate-600);
+}
+
+.softglaze-pdft-credit-list {
+	margin: 0 0 0 var(--softglaze-pdft-space-4);
+	list-style: disc;
+}
+
+.softglaze-pdft-credit-list li,
+.softglaze-pdft-credits p {
+	overflow-wrap: anywhere;
+}
+
+.softglaze-pdft-footer {
+	margin: var(--softglaze-pdft-space-6) 0 var(--softglaze-pdft-space-4);
+	padding-top: var(--softglaze-pdft-space-4);
+	border-top: 1px solid var(--softglaze-pdft-slate-200);
+	color: var(--softglaze-pdft-slate-600);
+}
+
+.softglaze-pdft-footer a {
+	color: var(--softglaze-pdft-navy);
+}
+
+.softglaze-pdft-wrap a:focus {
+	outline: 2px solid var(--softglaze-pdft-navy);
+	outline-offset: 2px;
+	box-shadow: none;
+}
+
+@media screen and (max-width: 782px) {
+	.softglaze-pdft-card {
+		padding: var(--softglaze-pdft-space-3) var(--softglaze-pdft-space-4);
+	}
+}

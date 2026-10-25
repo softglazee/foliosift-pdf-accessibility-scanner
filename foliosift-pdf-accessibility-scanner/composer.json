@@ -1,0 +1,31 @@
+{
+  "name": "softglaze/foliosift-pdf-accessibility-scanner",
+  "description": "PDF inventory and accessibility triage for WordPress.",
+  "type": "wordpress-plugin",
+  "license": "GPL-2.0-or-later",
+  "authors": [ { "name": "SoftGlaze" } ],
+  "require": {
+    "php": ">=7.4",
+    "smalot/pdfparser": "2.13.1"
+  },
+  "config": {
+    "platform": { "php": "7.4.33" },
+    "platform-check": false,
+    "sort-packages": true
+  },
+  "extra": {
+    "strauss": {
+      "target_directory": "vendor-prefixed",
+      "namespace_prefix": "SoftGlaze\\PdfTriage\\Vendor\\",
+      "classmap_prefix": "SoftGlaze_PdfTriage_Vendor_",
+      "constant_prefix": "SOFTGLAZE_PDFT_VENDOR_",
+      "exclude_constants": {
+        "packages": [ "symfony/polyfill-mbstring" ]
+      },
+      "classmap_output": true,
+      "delete_vendor_packages": false,
+      "include_modified_date": true,
+      "include_author": true
+    }
+  }
+}
