@@ -32,6 +32,20 @@ final class Menu {
 	private $hook_suffix = '';
 
 	/**
+	 * The Settings tab.
+	 *
+	 * @var Settings_Screen
+	 */
+	private $settings_screen;
+
+	/**
+	 * Creates the tab screens.
+	 */
+	public function __construct() {
+		$this->settings_screen = new Settings_Screen();
+	}
+
+	/**
 	 * Hooks the menu and the asset loader.
 	 *
 	 * @return void
@@ -56,6 +70,10 @@ final class Menu {
 		);
 
 		$this->hook_suffix = is_string( $hook_suffix ) ? $hook_suffix : '';
+		if ( '' !== $this->hook_suffix ) {
+			// The settings fields are needed only when this screen loads.
+			add_action( 'load-' . $this->hook_suffix, array( $this->settings_screen, 'register_fields' ) );
+		}
 	}
 
 	/**
@@ -87,6 +105,12 @@ final class Menu {
 			wp_die( esc_html__( 'Sorry, you are not allowed to access this page.', 'foliosift-pdf-accessibility-scanner' ) );
 		}
 
+		if ( 'settings' === self::current_tab() ) {
+			$this->settings_screen->render();
+			return;
+		}
+
+		// TODO(Phase 1b): the tabs bar (Overview, Settings) and the Overview tab replace this requirements view.
 		$checks    = Requirements::checks();
 		$available = Requirements::analysis_available();
 		$notices   = self::third_party_notices();
@@ -141,6 +165,18 @@ final class Menu {
 			<?php self::render_footer(); ?>
 		</div>
 		<?php
+	}
+
+	/**
+	 * The tab requested in the URL, limited to the tabs that exist.
+	 *
+	 * @return string '' for the default view.
+	 */
+	private static function current_tab() {
+		// Read-only view state: the tab only chooses what is shown and changes nothing, so it carries no nonce; the value is allow-listed below.
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
+
+		return in_array( $tab, array( 'settings' ), true ) ? $tab : '';
 	}
 
 	/**

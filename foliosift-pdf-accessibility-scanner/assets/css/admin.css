@@ -137,6 +137,32 @@
 	color: var(--softglaze-pdft-navy);
 }
 
+/* Settings tab */
+
+.softglaze-pdft-wrap > h2 {
+	color: var(--softglaze-pdft-navy);
+}
+
+.softglaze-pdft-checkbox-list {
+	margin: 0 0 var(--softglaze-pdft-space-2);
+}
+
+.softglaze-pdft-checkbox-list li {
+	margin: 0 0 var(--softglaze-pdft-space-2);
+}
+
+.softglaze-pdft-checkbox-list code {
+	font-size: 0.9em;
+}
+
+.softglaze-pdft-unit {
+	margin-left: var(--softglaze-pdft-space-1);
+}
+
+.softglaze-pdft-settings-form textarea {
+	max-width: 100%;
+}
+
 .softglaze-pdft-wrap a:focus {
 	outline: 2px solid var(--softglaze-pdft-navy);
 	outline-offset: 2px;
