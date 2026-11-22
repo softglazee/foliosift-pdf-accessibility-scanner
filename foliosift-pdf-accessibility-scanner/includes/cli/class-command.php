@@ -11,6 +11,7 @@ use SoftGlaze\PdfTriage\Document_Analysis;
 use SoftGlaze\PdfTriage\Document_Query;
 use SoftGlaze\PdfTriage\Export\Csv_Exporter;
 use SoftGlaze\PdfTriage\Installer;
+use SoftGlaze\PdfTriage\Network\Network_Report;
 use SoftGlaze\PdfTriage\Pdf_Analyser;
 use SoftGlaze\PdfTriage\Queue_Runner;
 use SoftGlaze\PdfTriage\Repository;
@@ -22,7 +23,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Scans the PDF files of this site, shows the counts, and exports the list as CSV.
+ * Scans the PDF files of this site, shows the counts, exports CSV and prints the network report.
+ *
+ * The network report is for a multisite network with the plugin network-activated.
  *
  * Everything runs on this server. The scan uses the same runner and lock as WP-Cron and the
  * Media > PDF Accessibility screen. Files on other sites are listed, never downloaded.
@@ -317,7 +320,79 @@ final class Command {
 		fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- output stream, not a file.
 	}
 
-	// TODO(Phase 6b): `network-report [--format=table|csv]` (blueprint section 14) with the network report of section 13.
+	/**
+	 * Prints the network report: the totals of each site and of the network.
+	 *
+	 * Multisite only, with the plugin network-activated. Every site is read again, ten at a time,
+	 * on this server; the result is also the report that Network Admin > Sites > PDF Accessibility
+	 * report shows. A site without the plugin's tables is listed as not set up. Nothing is sent
+	 * anywhere.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--format=<format>]
+	 * : Output format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - csv
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp softglaze-pdft network-report
+	 *     wp softglaze-pdft network-report --format=csv > network-report.csv
+	 *
+	 * @subcommand network-report
+	 *
+	 * @param string[]             $args       Positional arguments (none).
+	 * @param array<string, mixed> $assoc_args Options.
+	 * @return void
+	 */
+	public function network_report( $args, $assoc_args ) {
+		if ( ! is_multisite() ) {
+			\WP_CLI::error( __( 'The network report needs a multisite network. On a single site, use: wp softglaze-pdft status', 'foliosift-pdf-accessibility-scanner' ) );
+		}
+		if ( ! Network_Report::available() ) {
+			\WP_CLI::error( __( 'The network report needs Foliosift to be network-activated: wp plugin activate foliosift-pdf-accessibility-scanner --network', 'foliosift-pdf-accessibility-scanner' ) );
+		}
+		$format = isset( $assoc_args['format'] ) && is_scalar( $assoc_args['format'] ) ? (string) $assoc_args['format'] : 'table';
+		if ( ! in_array( $format, array( 'table', 'csv' ), true ) ) {
+			\WP_CLI::error(
+				sprintf(
+					/* translators: 1: option name such as "--format". 2: the allowed values, separated by commas. */
+					__( 'Unknown value for %1$s. Use one of: %2$s.', 'foliosift-pdf-accessibility-scanner' ),
+					'--format',
+					'table, csv'
+				)
+			);
+		}
+
+		$offset = 0;
+		do {
+			$result = Network_Report::run_batch( 'refresh', $offset );
+			$offset = (int) $result['next_offset'];
+		} while ( ! $result['done'] );
+
+		if ( 'csv' === $format ) {
+			$out = fopen( 'php://output', 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- output stream, not a file.
+			if ( false === $out ) {
+				\WP_CLI::error( __( 'The output could not be opened.', 'foliosift-pdf-accessibility-scanner' ) );
+			}
+			Network_Report::stream_csv( $out, (bool) Settings::get( 'csv_bom' ) );
+			fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- output stream, not a file.
+			return;
+		}
+
+		$rows  = Network_Report::rows();
+		$items = array();
+		foreach ( $rows as $row ) {
+			$items[] = Network_Report::site_cells( $row );
+		}
+		$items[] = Network_Report::total_cells( Network_Report::totals( $rows ) );
+		\WP_CLI\Utils\format_items( 'table', $items, array_keys( Network_Report::csv_columns() ) );
+	}
 
 	/**
 	 * Ticks the runner until the scan is idle. Stops with an error when another batch holds the

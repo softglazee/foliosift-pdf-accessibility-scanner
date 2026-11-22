@@ -68,7 +68,6 @@ final class Overview_Screen {
 			<?php $this->render_signals( $totals ); ?>
 			<?php $this->render_unreadable( $totals ); ?>
 			<?php $this->render_system_box( $scan ); ?>
-			<?php $this->render_credits(); ?>
 			<?php Menu::render_footer(); ?>
 		</div>
 		<?php
@@ -539,64 +538,5 @@ final class Overview_Screen {
 			</dl>
 		</section>
 		<?php
-	}
-
-	/**
-	 * The bundled libraries, from licenses/third-party-notices.txt.
-	 *
-	 * @return void
-	 */
-	private function render_credits() {
-		// The About tab will carry these once a phase builds it; no phase names it yet, so they stay on Overview.
-		$notices = self::third_party_notices();
-		?>
-		<section class="softglaze-pdft-card softglaze-pdft-credits" aria-labelledby="softglaze-pdft-credits-title">
-			<h2 id="softglaze-pdft-credits-title"><?php esc_html_e( 'Bundled libraries', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
-			<?php if ( empty( $notices ) ) : ?>
-				<p><?php esc_html_e( 'The file licenses/third-party-notices.txt is missing from the plugin folder.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
-			<?php else : ?>
-				<?php foreach ( $notices as $lines ) : ?>
-					<?php if ( 1 === count( $lines ) ) : ?>
-						<p><?php echo esc_html( $lines[0] ); ?></p>
-					<?php else : ?>
-						<h3><?php echo esc_html( $lines[0] ); ?></h3>
-						<ul class="softglaze-pdft-credit-list">
-							<?php foreach ( array_slice( $lines, 1 ) as $line ) : ?>
-								<li><?php echo esc_html( $line ); ?></li>
-							<?php endforeach; ?>
-						</ul>
-					<?php endif; ?>
-				<?php endforeach; ?>
-			<?php endif; ?>
-		</section>
-		<?php
-	}
-
-	/**
-	 * Reads licenses/third-party-notices.txt as blocks of non-empty lines.
-	 *
-	 * The file's first block is its own title, which the screen replaces with a translated heading.
-	 *
-	 * @return array<int, string[]>
-	 */
-	private static function third_party_notices() {
-		if ( ! is_readable( plugin_dir_path( SOFTGLAZE_PDFT_FILE ) . 'licenses/third-party-notices.txt' ) ) {
-			return array();
-		}
-
-		$text = file_get_contents( plugin_dir_path( SOFTGLAZE_PDFT_FILE ) . 'licenses/third-party-notices.txt' );
-		if ( false === $text ) {
-			return array();
-		}
-
-		$blocks = array();
-		foreach ( preg_split( '/\n\s*\n/', str_replace( "\r\n", "\n", trim( $text ) ) ) as $block ) {
-			$lines = array_values( array_filter( array_map( 'trim', explode( "\n", $block ) ), 'strlen' ) );
-			if ( ! empty( $lines ) ) {
-				$blocks[] = $lines;
-			}
-		}
-
-		return array_slice( $blocks, 1 );
 	}
 }

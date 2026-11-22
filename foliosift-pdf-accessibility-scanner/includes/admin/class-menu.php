@@ -33,6 +33,7 @@ final class Menu {
 		'documents' => 'documents',
 		'settings'  => 'settings',
 		'export'    => 'export',
+		'about'     => 'about',
 	);
 
 	/**
@@ -91,6 +92,13 @@ final class Menu {
 	private $export_screen;
 
 	/**
+	 * The About tab.
+	 *
+	 * @var About_Screen
+	 */
+	private $about_screen;
+
+	/**
 	 * Creates the tab screens.
 	 */
 	public function __construct() {
@@ -100,6 +108,7 @@ final class Menu {
 		$this->settings_screen  = new Settings_Screen();
 		$this->bulk_screen      = new Bulk_Screen();
 		$this->export_screen    = new Export_Screen();
+		$this->about_screen     = new About_Screen();
 	}
 
 	/**
@@ -228,6 +237,10 @@ final class Menu {
 		}
 		if ( 'export' === $tab ) {
 			$this->export_screen->render();
+			return;
+		}
+		if ( 'about' === $tab ) {
+			$this->about_screen->render();
 			return;
 		}
 
@@ -366,12 +379,12 @@ final class Menu {
 	 * @return void
 	 */
 	public static function render_tabs( $current, $exact = true ) {
-		// TODO(Phase 7b): the About tab of blueprint section 11.7; no phase prompt names it yet.
 		$labels = array(
 			'overview'  => __( 'Overview', 'foliosift-pdf-accessibility-scanner' ),
 			'documents' => __( 'Documents', 'foliosift-pdf-accessibility-scanner' ),
 			'settings'  => __( 'Settings', 'foliosift-pdf-accessibility-scanner' ),
 			'export'    => __( 'Export', 'foliosift-pdf-accessibility-scanner' ),
+			'about'     => __( 'About', 'foliosift-pdf-accessibility-scanner' ),
 		);
 		?>
 		<nav class="nav-tab-wrapper wp-clearfix softglaze-pdft-tabs" aria-label="<?php esc_attr_e( 'Foliosift sections', 'foliosift-pdf-accessibility-scanner' ); ?>">

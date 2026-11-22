@@ -38,6 +38,55 @@ final class Installer {
 		add_action( 'admin_init', array( __CLASS__, 'maybe_install' ) );
 		// After core's own wp_initialize_site work at priority 10, so the site's options table exists.
 		add_action( 'wp_initialize_site', array( __CLASS__, 'initialize_site' ), 200 );
+		add_filter( 'wpmu_drop_tables', array( __CLASS__, 'drop_tables' ), 10, 2 );
+	}
+
+	/**
+	 * Adds a deleted site's three tables to the list core drops in wp_uninitialize_site(), so
+	 * deleting a site leaves no table of the plugin behind (blueprint section 13). Core drops each
+	 * name with DROP TABLE IF EXISTS, so a site that never had the tables is not a problem.
+	 *
+	 * @param string[] $tables  Tables core drops.
+	 * @param int      $site_id ID of the site being deleted.
+	 * @return string[]
+	 */
+	public static function drop_tables( $tables, $site_id = 0 ) {
+		global $wpdb;
+
+		$tables  = is_array( $tables ) ? $tables : array();
+		$site_id = absint( $site_id );
+		if ( 0 === $site_id ) {
+			return $tables;
+		}
+
+		$prefix = $wpdb->get_blog_prefix( $site_id );
+		foreach ( self::TABLES as $table ) {
+			$tables[] = $prefix . 'softglaze_pdft_' . $table;
+		}
+		return array_values( array_unique( $tables ) );
+	}
+
+	/**
+	 * Whether the current site keeps the plugin's tables, so a hook may write there.
+	 *
+	 * On a single site the running plugin is active there, so a missing or older schema is
+	 * installed. On a multisite network, a site of a network-activated install may get a save or
+	 * an upload before its first admin request, so its tables are installed then. Otherwise a site
+	 * without them is left alone: while a network creates a site, its default content is saved
+	 * inside another site's request, and a plugin active on that other site only must not install
+	 * anything on the new one.
+	 *
+	 * @return bool
+	 */
+	public static function ready() {
+		if ( SOFTGLAZE_PDFT_DB_VERSION === get_option( self::VERSION_OPTION ) ) {
+			return true;
+		}
+		if ( is_multisite() && ! self::is_network_active() ) {
+			return false;
+		}
+		self::maybe_install();
+		return true;
 	}
 
 	/**

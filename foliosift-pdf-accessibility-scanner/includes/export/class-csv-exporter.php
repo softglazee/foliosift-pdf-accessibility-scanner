@@ -257,7 +257,7 @@ final class Csv_Exporter {
 		if ( $bom ) {
 			fwrite( $out, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- output stream, not a file.
 		}
-		self::write( $out, $columns );
+		self::write_row( $out, $columns );
 
 		$ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
 		sort( $ids );
@@ -275,7 +275,7 @@ final class Csv_Exporter {
 				foreach ( $columns as $column ) {
 					$line[] = $cells[ $column ];
 				}
-				self::write( $out, $line );
+				self::write_row( $out, $line );
 				++$written;
 			}
 		}
@@ -302,12 +302,12 @@ final class Csv_Exporter {
 	}
 
 	/**
-	 * Sends the download headers.
+	 * Sends the download headers (also for the network CSV).
 	 *
 	 * @param string $filename File name, already through sanitize_file_name().
 	 * @return void
 	 */
-	private static function send_headers( $filename ) {
+	public static function send_headers( $filename ) {
 		nocache_headers();
 		header( 'Content-Type: text/csv; charset=utf-8' );
 		header( 'Content-Disposition: attachment; filename="' . $filename . '"' );
@@ -317,13 +317,13 @@ final class Csv_Exporter {
 	/**
 	 * Writes one CSV row, every cell through the formula guard. All five arguments are passed:
 	 * PHP 8.4 deprecates leaving out the escape character, and an empty one (PHP 7.4 and later)
-	 * gives RFC 4180 quoting.
+	 * gives RFC 4180 quoting. The network report's CSV writes its rows through here too.
 	 *
 	 * @param resource $out   Stream.
 	 * @param array    $cells Cell values.
 	 * @return void
 	 */
-	private static function write( $out, array $cells ) {
+	public static function write_row( $out, array $cells ) {
 		$cells = array_map( array( __CLASS__, 'guard' ), $cells );
 		fputcsv( $out, $cells, ',', '"', '' );
 	}

@@ -577,24 +577,13 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * Whether the current site keeps Foliosift's tables, so a save there may be recorded.
-	 *
-	 * A site of a network-activated install may be edited before its first admin request, so its
-	 * tables are installed then. Otherwise a site without them is left alone: while a network
-	 * creates a site, its default content is saved inside the request of another site, and a
-	 * plugin active on that other site only must not install anything on the new one.
+	 * Whether the current site keeps Foliosift's tables, so a save there may be recorded
+	 * (Installer::ready(), the rule the upload hook follows too).
 	 *
 	 * @return bool
 	 */
 	private static function ready() {
-		if ( SOFTGLAZE_PDFT_DB_VERSION === get_option( Installer::VERSION_OPTION ) ) {
-			return true;
-		}
-		if ( ! Installer::is_network_active() ) {
-			return false;
-		}
-		Installer::maybe_install();
-		return true;
+		return Installer::ready();
 	}
 
 	/**

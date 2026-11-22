@@ -62,9 +62,11 @@ final class Plugin {
 	 * Registers the hooks for this request.
 	 *
 	 * Front-end pages get no output: only the setting's registration (so that update_option() is
-	 * validated wherever it runs), the new-site install hook, the REST route, the cron callbacks,
-	 * the upload hook, the content-save hooks of link discovery and the export link's
-	 * admin_post_ hook (which only wp-admin/admin-post.php fires), none of which prints anything.
+	 * validated wherever it runs), the new-site install and site-deletion hooks, the REST routes,
+	 * the cron callbacks, the upload hook, the content-save hooks of link discovery and the export
+	 * link's admin_post_ hook (which only wp-admin/admin-post.php fires), none of which prints
+	 * anything. The network report's screen and handlers are added in wp-admin, and only when the
+	 * plugin is network-activated.
 	 *
 	 * @return void
 	 */
@@ -80,6 +82,8 @@ final class Plugin {
 		Media_Discovery::register_hooks();
 		Link_Discovery::register_hooks();
 		Rest\Scan_Controller::register_hooks();
+		Rest\Network_Controller::register_hooks();
+		Network\Network_Report::register_hooks();
 		Export\Csv_Exporter::register_hooks();
 		self::register_cli();
 
@@ -87,6 +91,7 @@ final class Plugin {
 			( new Admin\Menu() )->register();
 			Admin\Actions::register_hooks();
 			Admin\Media_Integration::register_hooks();
+			( new Network\Network_Screen() )->register();
 		}
 	}
 

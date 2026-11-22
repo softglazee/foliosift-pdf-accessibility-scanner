@@ -49,9 +49,19 @@ final class Scan_Status {
 	 * @return array{found: int, sources: array<string, int>, statuses: array<string, int>, signals: array<string, int>, usage: array<string, int>, suggestions: array<string, int>, decisions: array<string, int>, unreadable: array<int, array<string, string>>}
 	 */
 	public static function totals() {
+		return self::with_list( self::counts() );
+	}
+
+	/**
+	 * The numbers of totals() without the "could not be read" list: the same cache, so the
+	 * network report shows for each site exactly what that site's Overview shows.
+	 *
+	 * @return array{found: int, sources: array<string, int>, statuses: array<string, int>, signals: array<string, int>, usage: array<string, int>, suggestions: array<string, int>, decisions: array<string, int>, unreadable_rows: array<int, array<string, string|null>>}
+	 */
+	public static function counts() {
 		$cached = get_transient( self::TOTALS_TRANSIENT );
 		if ( is_array( $cached ) && isset( $cached['found'], $cached['sources'], $cached['statuses'], $cached['signals'], $cached['usage'], $cached['suggestions'], $cached['decisions'], $cached['unreadable_rows'] ) ) {
-			return self::with_list( $cached );
+			return $cached;
 		}
 
 		$repository = new Repository();
@@ -78,7 +88,7 @@ final class Scan_Status {
 		}
 
 		set_transient( self::TOTALS_TRANSIENT, $totals, 10 * MINUTE_IN_SECONDS );
-		return self::with_list( $totals );
+		return $totals;
 	}
 
 	/**
@@ -373,7 +383,7 @@ final class Scan_Status {
 	 * @param bool $paused Whether the scan in progress is paused.
 	 * @return string
 	 */
-	private static function state_label( $idle, $paused ) {
+	public static function state_label( $idle, $paused ) {
 		if ( $idle ) {
 			return __( 'Not running', 'foliosift-pdf-accessibility-scanner' );
 		}

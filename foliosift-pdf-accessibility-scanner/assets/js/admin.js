@@ -18,6 +18,12 @@
  * and turns the "Record this suggestion as our decision" link (which works without this file by
  * reloading the page with the form filled in) into a button that fills the form in place. Neither
  * saves anything: the person still selects Save.
+ *
+ * 3. Network report (Network Admin > Sites > PDF Accessibility report): the Refresh, Set up and
+ * Queue forms run their task through the REST route softglaze-pdft/v1/network, ten sites per
+ * request, each request sent only after the previous answer arrived. Without this file each form
+ * runs one batch per page load and the page offers a Continue button. Data comes from
+ * window.softglazePdftNetwork.
  */
 ( function () {
 	'use strict';
@@ -439,5 +445,141 @@
 			status.appendChild( notice );
 		}
 		decision.focus();
+	} );
+}() );
+
+( function () {
+	'use strict';
+
+	var config = window.softglazePdftNetwork;
+	var box = document.getElementById( 'softglaze-pdft-network' );
+
+	if ( ! config || ! box || ! window.fetch ) {
+		return;
+	}
+
+	var MAX_ERRORS = 3;
+	var RETRY_DELAY_MS = 3000;
+
+	var running = false;
+	var errors = 0;
+	var wrap = box.querySelector( '.softglaze-pdft-network-progress' );
+	var progress = wrap ? wrap.querySelector( '[role="progressbar"]' ) : null;
+	var meter = wrap ? wrap.querySelector( 'progress' ) : null;
+	var message = box.querySelector( '.softglaze-pdft-network-message' );
+	var forms = box.querySelectorAll( 'form[data-softglaze-pdft-network-task]' );
+
+	/**
+	 * Writes the polite live line, only when its text changes.
+	 */
+	function say( text ) {
+		if ( message && message.textContent !== text ) {
+			message.textContent = text;
+		}
+	}
+
+	/**
+	 * A number in the page language, as the server prints it with number_format_i18n().
+	 */
+	function formatNumber( value ) {
+		try {
+			return Number( value ).toLocaleString( document.documentElement.lang || undefined );
+		} catch ( error ) {
+			return String( value );
+		}
+	}
+
+	/**
+	 * Marks every form button busy (aria-disabled keeps keyboard focus where it is).
+	 */
+	function setBusy( busy ) {
+		Array.prototype.forEach.call( forms, function ( form ) {
+			var button = form.querySelector( 'button' );
+			if ( button ) {
+				if ( busy ) {
+					button.setAttribute( 'aria-disabled', 'true' );
+				} else {
+					button.removeAttribute( 'aria-disabled' );
+				}
+			}
+		} );
+	}
+
+	function showProgress( done, total ) {
+		var max = Math.max( 1, total );
+		var value = Math.min( done, max );
+		if ( wrap ) {
+			wrap.hidden = false;
+		}
+		if ( progress ) {
+			progress.setAttribute( 'aria-valuemax', String( max ) );
+			progress.setAttribute( 'aria-valuenow', String( value ) );
+		}
+		if ( meter ) {
+			meter.max = max;
+			meter.value = value;
+		}
+		say( config.i18n.progress.replace( '%1$s', formatNumber( value ) ).replace( '%2$s', formatNumber( total ) ) );
+	}
+
+	/**
+	 * Sends one batch; the next one is sent from its answer, so only one request is ever open.
+	 */
+	function run( task, offset ) {
+		window.fetch( config.restUrl, {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Content-Type': 'application/json',
+				'X-WP-Nonce': config.nonce
+			},
+			body: JSON.stringify( { task: task, offset: offset } )
+		} )
+			.then( function ( response ) {
+				return response.json().then( function ( body ) {
+					if ( ! response.ok || ! body || 'boolean' !== typeof body.done ) {
+						throw new Error( 'Request failed' );
+					}
+					return body;
+				} );
+			} )
+			.then( function ( body ) {
+				errors = 0;
+				showProgress( body.next_offset, body.total );
+				if ( body.done ) {
+					say( config.i18n.reload );
+					window.location.assign( config.reportUrl + '&softglaze_pdft_notice=' + encodeURIComponent( task + '_done' ) + '&softglaze_pdft_task=' + encodeURIComponent( task ) );
+					return;
+				}
+				run( task, body.next_offset );
+			} )
+			.catch( function () {
+				errors++;
+				if ( errors >= MAX_ERRORS ) {
+					running = false;
+					setBusy( false );
+					say( config.i18n.stopped );
+					return;
+				}
+				say( config.i18n.failed );
+				window.setTimeout( function () {
+					run( task, offset );
+				}, RETRY_DELAY_MS );
+			} );
+	}
+
+	// The forms send their task through REST; without this script they post to admin-post.php.
+	Array.prototype.forEach.call( forms, function ( form ) {
+		form.addEventListener( 'submit', function ( event ) {
+			event.preventDefault();
+			if ( running ) {
+				return;
+			}
+			running = true;
+			errors = 0;
+			setBusy( true );
+			var field = form.querySelector( 'input[name="softglaze_pdft_offset"]' );
+			run( form.getAttribute( 'data-softglaze-pdft-network-task' ), field ? parseInt( field.value, 10 ) || 0 : 0 );
+		} );
 	} );
 }() );

@@ -89,8 +89,12 @@ final class Media_Discovery {
 			return;
 		}
 
-		// A site of a network-activated install may get its first upload before its first admin request.
-		Installer::maybe_install();
+		// A site of a network-activated install may get its first upload before its first admin
+		// request; a site where the plugin is not active (a site being created from another
+		// site's request) is left alone, as the content-save hooks leave it.
+		if ( ! Installer::ready() ) {
+			return;
+		}
 
 		$document_id = ( new self() )->record_attachment( $attachment_id );
 		if ( false === $document_id ) {
