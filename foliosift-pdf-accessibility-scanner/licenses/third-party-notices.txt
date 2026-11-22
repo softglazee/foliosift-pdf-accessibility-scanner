@@ -7,7 +7,7 @@ Licence: LGPL-3.0 (vendor-prefixed/smalot/pdfparser/LICENSE.txt). The GPL-3.0 te
 Source: https://github.com/smalot/pdfparser
 Used for: reading the structure of PDF files on this server.
 
-symfony/polyfill-mbstring 1.43.0
+symfony/polyfill-mbstring 1.43.3
 Licence: MIT (vendor-prefixed/symfony/polyfill-mbstring/LICENSE)
 Source: https://github.com/symfony/polyfill-mbstring
 Used for: the multibyte string functions the parser calls, on servers without the PHP mbstring extension.

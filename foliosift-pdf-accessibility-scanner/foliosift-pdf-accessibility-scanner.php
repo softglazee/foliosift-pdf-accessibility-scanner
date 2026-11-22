@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Foliosift – PDF Accessibility Scanner
  * Description:       Lists the PDFs in the Media Library and in content, reads accessibility signals locally and helps staff triage files for remediation.
- * Version:           0.1.0
+ * Version:           1.0.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            SoftGlaze
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SOFTGLAZE_PDFT_VERSION', '0.1.0' );
+define( 'SOFTGLAZE_PDFT_VERSION', '1.0.0' );
 define( 'SOFTGLAZE_PDFT_FILE', __FILE__ );
 define( 'SOFTGLAZE_PDFT_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOFTGLAZE_PDFT_URL', plugin_dir_url( __FILE__ ) );
