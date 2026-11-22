@@ -85,6 +85,54 @@ final class Settings {
 	public static function register_hooks() {
 		add_action( 'init', array( __CLASS__, 'register' ) );
 		add_filter( 'option_page_capability_' . self::GROUP, array( Plugin::class, 'capability' ) );
+		add_action( 'add_option_' . self::OPTION, array( __CLASS__, 'on_added' ), 10, 2 );
+		add_action( 'update_option_' . self::OPTION, array( __CLASS__, 'on_updated' ), 10, 2 );
+	}
+
+	/**
+	 * Callback of add_option_softglaze_pdft_settings (the first save).
+	 *
+	 * @param string $option Option name.
+	 * @param mixed  $value  Saved value.
+	 * @return void
+	 */
+	public static function on_added( $option, $value ) {
+		unset( $option );
+		self::on_changed( array(), $value );
+	}
+
+	/**
+	 * Callback of update_option_softglaze_pdft_settings.
+	 *
+	 * @param mixed $old_value Previous value.
+	 * @param mixed $value     Saved value.
+	 * @return void
+	 */
+	public static function on_updated( $old_value, $value ) {
+		self::on_changed( $old_value, $value );
+	}
+
+	/**
+	 * What a saved change starts, wherever it was saved (Settings tab, WP-CLI, code): a new rule
+	 * profile, custom cut-off or archive area works the suggestions out again in the background
+	 * (blueprint section 15), and weekly_rescan schedules or clears the weekly scan.
+	 *
+	 * @param mixed $old_value Previous value.
+	 * @param mixed $value     Saved value.
+	 * @return void
+	 */
+	private static function on_changed( $old_value, $value ) {
+		$defaults = self::defaults();
+		$old      = array_merge( $defaults, is_array( $old_value ) ? array_intersect_key( $old_value, $defaults ) : array() );
+		$new      = array_merge( $defaults, is_array( $value ) ? array_intersect_key( $value, $defaults ) : array() );
+
+		$archive = array_values( (array) $old['archive_prefixes'] ) !== array_values( (array) $new['archive_prefixes'] );
+		if ( $archive || $old['rule_profile'] !== $new['rule_profile'] || $old['custom_cutoff'] !== $new['custom_cutoff'] ) {
+			( new Queue_Runner() )->request_recompute( $archive );
+		}
+		if ( (bool) $old['weekly_rescan'] !== (bool) $new['weekly_rescan'] || $new['weekly_rescan'] ) {
+			Queue_Runner::sync_weekly( (bool) $new['weekly_rescan'] );
+		}
 	}
 
 	/**

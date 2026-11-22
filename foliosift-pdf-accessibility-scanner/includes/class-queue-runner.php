@@ -17,7 +17,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * Phases: idle, discover_media, discover_links, analyse, finishing, then idle again; a running
  * scan can be paused in any phase. One tick works the current phase until its time budget is
- * used, the phase is done or staff paused, saving the cursor after every unit.
+ * used, the phase is done or staff paused, saving the cursor after every unit. A third mode,
+ * `recompute`, runs only the archive and suggest steps of `finishing`: it works the suggestions
+ * out again after a settings change without reading any file.
  *
  * Two options rows are written with prepared SQL instead of the options API:
  * - softglaze_pdft_lock, because add_option() is not atomic: it checks a cached copy and then
@@ -91,9 +93,22 @@ final class Queue_Runner {
 
 	/**
 	 * Steps inside a phase: discover_media (attachments, missing), discover_links (posts, parents,
-	 * menus, widgets, meta), analyse (files), finishing (usage, then the retry pass at '').
+	 * menus, widgets, meta), analyse (files), finishing (usage, then archive and suggest, then the
+	 * retry pass at '').
 	 */
-	const STEPS = array( '', 'attachments', 'missing', 'posts', 'parents', 'menus', 'widgets', 'meta', 'files', 'usage' );
+	const STEPS = array( '', 'attachments', 'missing', 'posts', 'parents', 'menus', 'widgets', 'meta', 'files', 'usage', 'archive', 'suggest' );
+
+	/**
+	 * Steps of `finishing` that work the suggestions out again without reading any file: archive
+	 * (in_archive_area of the usage rows, after the archive prefixes changed) and suggest.
+	 */
+	const RECOMPUTE_STEPS = array( 'archive', 'suggest' );
+
+	/**
+	 * Run modes: a full scan, the analysis of queued files only, or the suggestions only (after the
+	 * rule profile, the custom cut-off or the archive prefixes changed; blueprint section 15).
+	 */
+	const MODES = array( 'full', 'analyse_only', 'recompute' );
 
 	/**
 	 * Attempts at one compare-and-swap write before giving up.
@@ -191,15 +206,23 @@ final class Queue_Runner {
 	private $raise_memory;
 
 	/**
-	 * Sets the discovery services, the clock, the analysis and the memory raise.
+	 * Works the suggestions out again in the `suggest` step.
+	 *
+	 * @var Suggestions
+	 */
+	private $suggestions;
+
+	/**
+	 * Sets the discovery services, the clock, the analysis, the memory raise and the suggestions.
 	 *
 	 * @param Media_Discovery|null   $discovery    Discovery to run; a new one when null.
 	 * @param callable|null          $clock        Returns the time in seconds; microtime( true ) when null.
 	 * @param Document_Analysis|null $analysis     Analysis of one row; a new one on the same clock when null.
 	 * @param callable|null          $raise_memory Raises the memory limit; wp_raise_memory_limit( 'softglaze_pdft' ) when null.
 	 * @param Link_Discovery|null    $links        Linked-PDF discovery; a new one when null.
+	 * @param Suggestions|null       $suggestions  Suggestions; a new one when null.
 	 */
-	public function __construct( $discovery = null, $clock = null, $analysis = null, $raise_memory = null, $links = null ) {
+	public function __construct( $discovery = null, $clock = null, $analysis = null, $raise_memory = null, $links = null, $suggestions = null ) {
 		$this->discovery    = $discovery instanceof Media_Discovery ? $discovery : new Media_Discovery();
 		$this->clock        = is_callable( $clock ) ? $clock : static function () {
 			return microtime( true );
@@ -210,6 +233,7 @@ final class Queue_Runner {
 		$this->raise_memory = is_callable( $raise_memory ) ? $raise_memory : static function () {
 			return wp_raise_memory_limit( 'softglaze_pdft' );
 		};
+		$this->suggestions  = $suggestions instanceof Suggestions ? $suggestions : new Suggestions();
 	}
 
 	/**
@@ -220,6 +244,37 @@ final class Queue_Runner {
 	public static function register_hooks() {
 		add_action( self::BATCH_HOOK, array( __CLASS__, 'run_cron_batch' ) );
 		add_action( self::ANALYSE_NEW_HOOK, array( __CLASS__, 'analyse_new' ) );
+		add_action( self::WEEKLY_HOOK, array( __CLASS__, 'run_weekly' ) );
+	}
+
+	/**
+	 * Callback of softglaze_pdft_weekly_rescan: a full scan, unless one is in progress or the
+	 * setting was switched off since the event was scheduled.
+	 *
+	 * @return void
+	 */
+	public static function run_weekly() {
+		if ( ! Settings::get( 'weekly_rescan' ) ) {
+			wp_unschedule_hook( self::WEEKLY_HOOK );
+			return;
+		}
+		( new self() )->start( 0, 'full' );
+	}
+
+	/**
+	 * Schedules or clears the weekly full scan to match the weekly_rescan setting.
+	 *
+	 * @param bool $enabled Whether the weekly scan is on.
+	 * @return void
+	 */
+	public static function sync_weekly( $enabled ) {
+		if ( ! $enabled ) {
+			wp_unschedule_hook( self::WEEKLY_HOOK );
+			return;
+		}
+		if ( false === wp_next_scheduled( self::WEEKLY_HOOK ) ) {
+			wp_schedule_event( time() + WEEK_IN_SECONDS, 'weekly', self::WEEKLY_HOOK );
+		}
 	}
 
 	/**
@@ -296,6 +351,11 @@ final class Queue_Runner {
 			'last_tick_gmt'      => '',
 			'finished_gmt'       => '',
 			'last_full_scan_gmt' => '',
+			'recompute'          => false,
+			'rearchive'          => false,
+			'suggest_total'      => 0,
+			'suggest_done'       => 0,
+			'archive_done'       => 0,
 		);
 	}
 
@@ -309,7 +369,8 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Starts a scan when none is in progress.
+	 * Starts a scan when none is in progress. A run that only works out suggestions is taken over
+	 * (it never blocks a scan): the new run keeps its request and recomputes before it ends.
 	 *
 	 * @param int    $user_id Who started it.
 	 * @param string $mode    'full', or 'analyse_only' to skip discovery.
@@ -326,7 +387,8 @@ final class Queue_Runner {
 
 		list( $started, $state ) = self::change_state(
 			static function ( array $current ) use ( $mode, $total, $queued, $now, $user_id ) {
-				if ( 'idle' !== $current['phase'] ) {
+				$takeover = 'idle' !== $current['phase'] && 'recompute' === $current['mode'];
+				if ( 'idle' !== $current['phase'] && ! $takeover ) {
 					return null;
 				}
 				$next                       = self::default_state();
@@ -339,6 +401,8 @@ final class Queue_Runner {
 				$next['queue_total']        = $queued;
 				$next['started_gmt']        = $now;
 				$next['last_full_scan_gmt'] = $current['last_full_scan_gmt'];
+				$next['recompute']          = $current['recompute'] || $takeover;
+				$next['rearchive']          = $current['rearchive'] || ( $takeover && 'archive' === $current['step'] );
 				return $next;
 			}
 		);
@@ -348,6 +412,53 @@ final class Queue_Runner {
 		}
 
 		return self::outcome( $started ? 'started' : 'already_running', $state );
+	}
+
+	/**
+	 * Asks for the suggestions of every document to be worked out again in the background, after
+	 * the rule profile, the custom cut-off or the archive prefixes changed. No file is read.
+	 *
+	 * With no run in progress a recompute-only run starts. Otherwise the request is kept in the
+	 * state and the run in progress (paused or not) does the work before it ends; the decision is
+	 * made on the freshly read state, so a request is never lost.
+	 *
+	 * @param bool $archive Whether the archive prefixes changed, so in_archive_area is recomputed first.
+	 * @return array{result: string, state: array<string, mixed>} result 'started' or 'queued'.
+	 */
+	public function request_recompute( $archive = false ) {
+		Installer::maybe_install();
+
+		$archive = (bool) $archive;
+		$user_id = get_current_user_id();
+		$fresh   = false;
+
+		list( $changed, $state ) = self::change_state(
+			static function ( array $current ) use ( $archive, $user_id, &$fresh ) {
+				$fresh = 'idle' === $current['phase'];
+				if ( ! $fresh ) {
+					$current['recompute'] = true;
+					$current['rearchive'] = $current['rearchive'] || $archive;
+					return $current;
+				}
+				$next                 = self::default_state();
+				$next['run_id']       = wp_generate_password( 12, false );
+				$next['phase']        = 'finishing';
+				$next['step']         = $archive ? 'archive' : 'suggest';
+				$next['mode']         = 'recompute';
+				$next['requested_by'] = absint( $user_id );
+				// The Overview keeps describing the last scan; this run only works out suggestions.
+				foreach ( array( 'counts', 'total', 'queue_total', 'started_gmt', 'finished_gmt', 'last_full_scan_gmt' ) as $key ) {
+					$next[ $key ] = $current[ $key ];
+				}
+				return $next;
+			}
+		);
+
+		if ( $changed ) {
+			$this->ensure_next_tick();
+		}
+
+		return self::outcome( $changed && $fresh ? 'started' : 'queued', $state );
 	}
 
 	/**
@@ -454,9 +565,9 @@ final class Queue_Runner {
 				$result = 'lost_lock';
 				break;
 			}
-			if ( 'finishing' === $phase && 'idle' === $state['phase'] ) {
+			if ( 'finishing' === $phase && 'idle' === $state['phase'] && 'recompute' !== $state['mode'] ) {
 				/**
-				 * Fires once when a scan run reaches its end.
+				 * Fires once when a scan run reaches its end (not after a run that only worked out suggestions).
 				 *
 				 * @param string $run_id Run identifier (12 characters).
 				 * @param array  $counts found, missing, analysed, failed and skipped for this run.
@@ -855,12 +966,42 @@ final class Queue_Runner {
 					) : $this->links->remove_stale( $state['started_gmt'] );
 					$change['add']['stale'] = $page['removed'];
 					if ( $page['done'] ) {
-						$change['step'] = '';
+						// Every full scan works the suggestions out, so rows found before they were stored get theirs.
+						$change['step'] = 'suggest';
+					}
+					break;
+				}
+				// The archive area changed: the links of every post are placed in or out of it again, and the use counts follow.
+				if ( 'archive' === $state['step'] ) {
+					$page                          = $this->links->archive_page( $state['cursor']['archive'] );
+					$change['cursor']['archive']   = $page['cursor'];
+					$change['set']['archive_done'] = $state['archive_done'] + $page['items'];
+					if ( $page['done'] ) {
+						$change['step']              = 'suggest';
+						$change['cursor']['suggest'] = 0;
+					}
+					break;
+				}
+				// No file is read here: the suggestions come from the stored facts, answers and usage.
+				if ( 'suggest' === $state['step'] ) {
+					$first = 0 === $state['cursor']['suggest'];
+					if ( $first ) {
+						$change['set']['suggest_total'] = Suggestions::count_documents();
+					}
+					$page                          = $this->suggestions->recompute_page( $state['cursor']['suggest'] );
+					$change['cursor']['suggest']   = $page['cursor'];
+					$change['set']['suggest_done'] = ( $first ? 0 : $state['suggest_done'] ) + $page['processed'];
+					if ( $page['done'] ) {
+						if ( 'recompute' === $state['mode'] ) {
+							$change['phase'] = 'idle';
+						} else {
+							$change['step'] = '';
+						}
 					}
 					break;
 				}
 				// One more pass before the run ends: files deferred for memory get their retry, and files queued behind the cursor (requeued after a stop, or uploaded during the run) are read.
-				if ( Requirements::analysis_available() ) {
+				if ( 'recompute' !== $state['mode'] && Requirements::analysis_available() ) {
 					$work                         = $this->analyse_rows( $state['cursor']['deferred'], max( 1, (int) Settings::get( 'batch_size' ) ), array( 'queued', 'deferred_memory' ) );
 					$change['cursor']['deferred'] = $work['cursor'];
 					$change['add']                = $work['add'];
@@ -868,11 +1009,7 @@ final class Queue_Runner {
 						break;
 					}
 				}
-				$change['phase']               = 'idle';
-				$change['set']['finished_gmt'] = $this->gmt();
-				if ( 'full' === $state['mode'] ) {
-					$change['set']['last_full_scan_gmt'] = $change['set']['finished_gmt'];
-				}
+				$change['phase'] = 'idle';
 				break;
 		}
 
@@ -894,6 +1031,7 @@ final class Queue_Runner {
 			return null;
 		}
 
+		$was_recomputing  = 'finishing' === $current['phase'] && in_array( $current['step'], self::RECOMPUTE_STEPS, true );
 		$current['phase'] = $change['phase'];
 		$current['step']  = $change['step'];
 		foreach ( $change['cursor'] as $key => $value ) {
@@ -906,8 +1044,36 @@ final class Queue_Runner {
 			$current[ $key ] = $value;
 		}
 		$current['last_tick_gmt'] = $now;
+
+		// The request flags are read here, on the freshly read state, so one set during this unit is never lost.
+		$entering = false;
+		if ( 'idle' === $current['phase'] && $current['recompute'] ) {
+			$current['phase'] = 'finishing';
+			$current['step']  = $current['rearchive'] ? 'archive' : 'suggest';
+			$entering         = true;
+		} elseif ( 'finishing' === $current['phase'] && in_array( $current['step'], self::RECOMPUTE_STEPS, true ) && ! $was_recomputing ) {
+			$entering = true;
+			if ( $current['rearchive'] ) {
+				$current['step'] = 'archive';
+			}
+		}
+		if ( $entering ) {
+			$current['recompute']         = false;
+			$current['rearchive']         = false;
+			$current['cursor']['archive'] = 0;
+			$current['cursor']['suggest'] = 0;
+			$current['archive_done']      = 0;
+		}
+
 		if ( 'idle' === $current['phase'] ) {
 			$current['paused'] = false;
+			// A recompute-only run keeps the time of the last scan, which the Overview describes.
+			if ( 'recompute' !== $current['mode'] ) {
+				$current['finished_gmt'] = $now;
+			}
+			if ( 'full' === $current['mode'] ) {
+				$current['last_full_scan_gmt'] = $now;
+			}
 		}
 
 		return $current;
@@ -984,17 +1150,22 @@ final class Queue_Runner {
 
 		$state = array_merge( $defaults, array_intersect_key( $stored, $defaults ) );
 
-		$state['rev']          = absint( $state['rev'] );
-		$state['run_id']       = is_string( $state['run_id'] ) && preg_match( '/^[A-Za-z0-9]{0,12}$/', $state['run_id'] ) ? $state['run_id'] : '';
-		$state['phase']        = in_array( $state['phase'], self::PHASES, true ) ? $state['phase'] : 'idle';
-		$state['step']         = in_array( $state['step'], self::STEPS, true ) ? $state['step'] : '';
-		$state['mode']         = 'analyse_only' === $state['mode'] ? 'analyse_only' : 'full';
-		$state['paused']       = true === $state['paused'];
-		$state['requested_by'] = absint( $state['requested_by'] );
-		$state['total']        = absint( $state['total'] );
-		$state['queue_total']  = absint( $state['queue_total'] );
-		$state['cursor']       = self::int_fields( self::empty_cursor(), $state['cursor'] );
-		$state['counts']       = self::int_fields( self::empty_counts(), $state['counts'] );
+		$state['rev']           = absint( $state['rev'] );
+		$state['run_id']        = is_string( $state['run_id'] ) && preg_match( '/^[A-Za-z0-9]{0,12}$/', $state['run_id'] ) ? $state['run_id'] : '';
+		$state['phase']         = in_array( $state['phase'], self::PHASES, true ) ? $state['phase'] : 'idle';
+		$state['step']          = in_array( $state['step'], self::STEPS, true ) ? $state['step'] : '';
+		$state['mode']          = in_array( $state['mode'], self::MODES, true ) ? $state['mode'] : 'full';
+		$state['paused']        = true === $state['paused'];
+		$state['recompute']     = true === $state['recompute'];
+		$state['rearchive']     = true === $state['rearchive'];
+		$state['requested_by']  = absint( $state['requested_by'] );
+		$state['total']         = absint( $state['total'] );
+		$state['queue_total']   = absint( $state['queue_total'] );
+		$state['suggest_total'] = absint( $state['suggest_total'] );
+		$state['suggest_done']  = absint( $state['suggest_done'] );
+		$state['archive_done']  = absint( $state['archive_done'] );
+		$state['cursor']        = self::int_fields( self::empty_cursor(), $state['cursor'] );
+		$state['counts']        = self::int_fields( self::empty_counts(), $state['counts'] );
 		foreach ( array( 'started_gmt', 'last_tick_gmt', 'finished_gmt', 'last_full_scan_gmt' ) as $key ) {
 			$state[ $key ] = is_string( $state[ $key ] ) && preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $state[ $key ] ) ? $state[ $key ] : '';
 		}
@@ -1022,7 +1193,8 @@ final class Queue_Runner {
 	/**
 	 * Cursor fields: last attachment ID, last document ID of the missing pass, last post ID, last
 	 * attachment ID of the parent pass, last menu item ID, last meta_id, last document ID
-	 * analysed, and last document ID of the finishing pass.
+	 * analysed, last document ID of the finishing pass, last post ID of the archive step and last
+	 * document ID of the suggest step.
 	 *
 	 * @return array<string, int>
 	 */
@@ -1036,6 +1208,8 @@ final class Queue_Runner {
 			'meta'       => 0,
 			'document'   => 0,
 			'deferred'   => 0,
+			'archive'    => 0,
+			'suggest'    => 0,
 		);
 	}
 

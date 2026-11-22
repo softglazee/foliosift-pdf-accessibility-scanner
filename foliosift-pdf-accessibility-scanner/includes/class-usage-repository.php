@@ -288,7 +288,8 @@ final class Usage_Repository {
 	/**
 	 * Recomputes usage_total and usage_active on the documents rows (section 7.5): distinct
 	 * objects, and distinct objects that link the document from a published place outside the
-	 * archive area.
+	 * archive area. Then the documents' suggestions, because the archive-area condition (A4), the
+	 * hints and the priority read where a file is linked.
 	 *
 	 * @param int[] $document_ids Document IDs.
 	 * @return void
@@ -296,15 +297,36 @@ final class Usage_Repository {
 	public function recompute( array $document_ids ) {
 		global $wpdb;
 
-		foreach ( array_chunk( self::ids( $document_ids ), self::CHUNK ) as $chunk ) {
+		$document_ids = self::ids( $document_ids );
+		foreach ( array_chunk( $document_ids, self::CHUNK ) as $chunk ) {
+			// One string per object instead of COUNT(DISTINCT type, id), which only MySQL accepts (the SQLite database of WordPress Playground refuses it). Both columns are NOT NULL and a type never holds ':', so the count is the same.
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom tables; counters change with every usage change.
 			$wpdb->query(
 				$wpdb->prepare(
-					'UPDATE %i AS d SET d.usage_total = ( SELECT COUNT(DISTINCT u.object_type, u.object_id) FROM %i AS u WHERE u.document_id = d.id ), d.usage_active = ( SELECT COUNT(DISTINCT a.object_type, a.object_id) FROM %i AS a WHERE a.document_id = d.id AND a.post_status = %s AND a.in_archive_area = 0 AND a.context <> %s ) WHERE d.id IN (' . implode( ', ', array_fill( 0, count( $chunk ), '%d' ) ) . ')',
+					"UPDATE %i AS d SET d.usage_total = ( SELECT COUNT(DISTINCT CONCAT(u.object_type, ':', u.object_id)) FROM %i AS u WHERE u.document_id = d.id ), d.usage_active = ( SELECT COUNT(DISTINCT CONCAT(a.object_type, ':', a.object_id)) FROM %i AS a WHERE a.document_id = d.id AND a.post_status = %s AND a.in_archive_area = 0 AND a.context <> %s ) WHERE d.id IN (" . implode( ', ', array_fill( 0, count( $chunk ), '%d' ) ) . ')',
 					array_merge( array( Installer::table_name( 'documents' ), $this->table_name(), $this->table_name(), 'publish', 'attached' ), $chunk )
 				)
 			);
 		}
+
+		if ( ! empty( $document_ids ) ) {
+			( new Suggestions() )->recompute( $document_ids );
+		}
+	}
+
+	/**
+	 * IDs of the objects of one type that have rows, after a cursor, in ID order.
+	 *
+	 * @param string $object_type One of OBJECT_TYPES.
+	 * @param int    $after_id    Cursor: the last object ID handled.
+	 * @param int    $limit       Most IDs.
+	 * @return int[]
+	 */
+	public function object_ids_after( $object_type, $after_id, $limit ) {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; cursor paging by object ID.
+		return self::ids( (array) $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT object_id FROM %i WHERE object_type = %s AND object_id > %d ORDER BY object_id ASC LIMIT %d', $this->table_name(), (string) $object_type, absint( $after_id ), max( 1, absint( $limit ) ) ) ) );
 	}
 
 	/**

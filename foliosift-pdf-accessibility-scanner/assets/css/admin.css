@@ -545,10 +545,14 @@
 }
 
 .softglaze-pdft-documents-table .column-size,
-.softglaze-pdft-documents-table .column-suggestion,
 .softglaze-pdft-documents-table .column-decision,
 .softglaze-pdft-documents-table .column-updated {
 	width: 7.5%;
+}
+
+/* Wide enough for the band badge to break only between words. */
+.softglaze-pdft-documents-table .column-suggestion {
+	width: 12%;
 }
 
 .softglaze-pdft-documents-table .column-status {
@@ -557,7 +561,7 @@
 
 .softglaze-pdft-documents-table .column-posted,
 .softglaze-pdft-documents-table .column-used {
-	width: 9%;
+	width: 8%;
 }
 
 .softglaze-pdft-documents-table .row-title {
@@ -690,6 +694,227 @@
 .softglaze-pdft-wrap th.sorted a:focus {
 	outline: 2px solid var(--softglaze-pdft-navy);
 	outline-offset: -2px;
+}
+
+/* Quoted rule text and the exception checklists (blueprint sections 2.5, 8.3, 11.4). */
+
+.softglaze-pdft-legal-label {
+	margin: var(--softglaze-pdft-space-3) 0 var(--softglaze-pdft-space-2);
+	color: var(--softglaze-pdft-navy);
+	font-weight: 600;
+}
+
+.softglaze-pdft-quoted,
+.softglaze-pdft-exception-checklist {
+	margin: 0 0 var(--softglaze-pdft-space-5);
+}
+
+.softglaze-pdft-quote-block {
+	margin: 0 0 var(--softglaze-pdft-space-3);
+}
+
+.softglaze-pdft-quote {
+	margin: 0;
+	padding: var(--softglaze-pdft-space-2) var(--softglaze-pdft-space-4);
+	background: var(--softglaze-pdft-slate-50);
+	border-left: 4px solid var(--softglaze-pdft-gold);
+	border-radius: var(--softglaze-pdft-radius-control);
+}
+
+.softglaze-pdft-quote p {
+	margin: var(--softglaze-pdft-space-2) 0;
+}
+
+.softglaze-pdft-cite {
+	margin: var(--softglaze-pdft-space-1) 0 0 var(--softglaze-pdft-space-4);
+	color: var(--softglaze-pdft-slate-600);
+}
+
+.softglaze-pdft-checklist-table {
+	margin: var(--softglaze-pdft-space-3) 0;
+}
+
+.softglaze-pdft-checklist-table caption {
+	padding: var(--softglaze-pdft-space-2) 0;
+	text-align: left;
+	font-weight: 600;
+}
+
+.softglaze-pdft-checklist-table th[scope="row"] {
+	font-weight: 400;
+}
+
+.softglaze-pdft-guidance,
+.softglaze-pdft-profile-line {
+	max-width: 70em;
+}
+
+/* Forms of the detail view and the bulk confirmation. */
+
+.softglaze-pdft-radio-group {
+	margin: 0 0 var(--softglaze-pdft-space-4);
+	padding: var(--softglaze-pdft-space-3) var(--softglaze-pdft-space-4);
+	border: 1px solid var(--softglaze-pdft-slate-200);
+	border-radius: var(--softglaze-pdft-radius-control);
+}
+
+.softglaze-pdft-radio-group legend {
+	padding: 0 var(--softglaze-pdft-space-1);
+	font-weight: 600;
+	max-width: 70em;
+}
+
+.softglaze-pdft-radio {
+	display: inline-block;
+	margin: var(--softglaze-pdft-space-1) var(--softglaze-pdft-space-4) var(--softglaze-pdft-space-1) 0;
+}
+
+/* One choice per line, the radio beside its label even when the label wraps (the Settings form table makes labels inline blocks). */
+.softglaze-pdft-radio-block {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--softglaze-pdft-space-1);
+}
+
+.softglaze-pdft-radio-block input[type="radio"] {
+	flex: none;
+	margin-top: 0.45em;
+}
+
+.softglaze-pdft-question-number {
+	display: inline-block;
+	margin-right: var(--softglaze-pdft-space-1);
+	padding: 0 var(--softglaze-pdft-space-2);
+	color: #fff;
+	background: var(--softglaze-pdft-navy);
+	border-radius: var(--softglaze-pdft-radius-control);
+}
+
+.softglaze-pdft-field label {
+	display: block;
+	margin-bottom: var(--softglaze-pdft-space-1);
+	font-weight: 600;
+}
+
+.softglaze-pdft-field textarea {
+	width: 100%;
+	max-width: 40em;
+}
+
+.softglaze-pdft-field .description,
+.softglaze-pdft-posted .description {
+	display: block;
+}
+
+.softglaze-pdft-posted label {
+	display: block;
+	margin-bottom: var(--softglaze-pdft-space-1);
+	font-weight: 600;
+}
+
+.softglaze-pdft-suggestion-value strong {
+	margin-right: var(--softglaze-pdft-space-2);
+	font-size: 1.15em;
+	color: var(--softglaze-pdft-navy);
+}
+
+.softglaze-pdft-reasons,
+.softglaze-pdft-hints,
+.softglaze-pdft-priority-parts,
+.softglaze-pdft-bulk-files {
+	margin: 0 0 var(--softglaze-pdft-space-3) var(--softglaze-pdft-space-5);
+	list-style: disc;
+}
+
+.softglaze-pdft-prefill-wrap .description {
+	display: block;
+	margin-top: var(--softglaze-pdft-space-1);
+}
+
+.softglaze-pdft-confirm {
+	margin: var(--softglaze-pdft-space-4) 0;
+	padding: var(--softglaze-pdft-space-3) var(--softglaze-pdft-space-4);
+	background: var(--softglaze-pdft-slate-50);
+	border-left: 4px solid var(--softglaze-pdft-navy);
+	border-radius: var(--softglaze-pdft-radius-control);
+}
+
+.softglaze-pdft-history {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.softglaze-pdft-history li {
+	margin: 0 0 var(--softglaze-pdft-space-3);
+	padding: 0 0 var(--softglaze-pdft-space-3);
+	border-bottom: 1px solid var(--softglaze-pdft-slate-200);
+}
+
+.softglaze-pdft-history p {
+	margin: var(--softglaze-pdft-space-1) 0;
+}
+
+.softglaze-pdft-history-meta {
+	color: var(--softglaze-pdft-slate-600);
+}
+
+.softglaze-pdft-history-note {
+	padding-left: var(--softglaze-pdft-space-3);
+	border-left: 3px solid var(--softglaze-pdft-slate-200);
+}
+
+.softglaze-pdft-priority-list li {
+	margin-bottom: var(--softglaze-pdft-space-2);
+}
+
+.softglaze-pdft-priority-list .softglaze-pdft-badge,
+.softglaze-pdft-documents-table .column-suggestion .softglaze-pdft-badge {
+	margin-left: var(--softglaze-pdft-space-1);
+}
+
+.softglaze-pdft-documents-table .column-suggestion .softglaze-pdft-badge {
+	display: inline-flex;
+	margin: var(--softglaze-pdft-space-1) 0 0;
+	overflow-wrap: normal;
+}
+
+/* Met, Not met and Unknown stay on one line; the checklist table is not fixed-width, so the column grows. */
+.softglaze-pdft-checklist-table .softglaze-pdft-badge {
+	white-space: nowrap;
+}
+
+.softglaze-pdft-documents-table .column-suggestion .softglaze-pdft-suggestion {
+	display: block;
+}
+
+.softglaze-pdft-undecided {
+	color: var(--softglaze-pdft-slate-600);
+}
+
+.softglaze-pdft-filter-check {
+	align-self: end;
+}
+
+.softglaze-pdft-filter-check label {
+	display: inline;
+}
+
+/* The filter fields stretch to the column; the checkbox keeps its own size beside its label. */
+.softglaze-pdft-filter-check input[type="checkbox"] {
+	width: auto;
+	margin: 0 var(--softglaze-pdft-space-1) 0 0;
+}
+
+.softglaze-pdft-recompute-note {
+	color: var(--softglaze-pdft-navy);
+	font-weight: 600;
+}
+
+.softglaze-pdft-wrap input[type="radio"]:focus,
+.softglaze-pdft-wrap textarea:focus {
+	outline: 2px solid var(--softglaze-pdft-navy);
+	outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

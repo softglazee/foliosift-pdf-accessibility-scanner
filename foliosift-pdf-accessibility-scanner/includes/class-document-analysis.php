@@ -226,6 +226,7 @@ final class Document_Analysis {
 			$data['scanned_gmt']     = current_time( 'mysql', true );
 			$data['signals_version'] = SOFTGLAZE_PDFT_SIGNALS_VERSION;
 		}
+		// The suggestion is left to the suggest step of the run: this runs in a shutdown handler with little memory left.
 		$repository->save( $id, $data );
 
 		return $data['scan_status'];
@@ -268,6 +269,13 @@ final class Document_Analysis {
 		}
 
 		$this->repository->save( $id, $data );
+
+		// A file read before whose bytes differ now was edited: the history says so, because editing can remove an exception (blueprint section 2.3).
+		$new_sha1 = null === $result['quick'] || empty( $result['quick']['file_sha1'] ) ? '' : (string) $result['quick']['file_sha1'];
+		if ( ! empty( $row['file_sha1'] ) && '' !== $new_sha1 && $row['file_sha1'] !== $new_sha1 ) {
+			( new Log_Repository() )->add( $id, 'scan', (string) $row['file_sha1'], $new_sha1, 0 );
+		}
+		( new Suggestions() )->recompute( array( $id ) );
 
 		/**
 		 * Fires after an analysis attempt stored its outcome.

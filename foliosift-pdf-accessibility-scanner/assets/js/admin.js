@@ -1,5 +1,7 @@
 /**
- * Foliosift Overview tab: runs the scan from this window, one request at a time.
+ * Foliosift admin screens. Two parts, each doing nothing on a page without its elements.
+ *
+ * 1. Overview tab: runs the scan from this window, one request at a time.
  *
  * The page works without this file: Start, Pause and Resume are admin-post forms and the
  * background batches run through WP-Cron. When this file runs, it sends the same actions to
@@ -11,6 +13,11 @@
  *
  * Data comes from window.softglazePdftScan (printed with wp_add_inline_script()); every
  * sentence shown here is translated on the server.
+ *
+ * 2. Detail view and bulk "Set decision" form: shows the basis choice only for "Probably exempt",
+ * and turns the "Record this suggestion as our decision" link (which works without this file by
+ * reloading the page with the form filled in) into a button that fills the form in place. Neither
+ * saves anything: the person still selects Save.
  */
 ( function () {
 	'use strict';
@@ -166,6 +173,10 @@
 				value = totals.signals[ key.slice( 7 ) ] || 0;
 			} else if ( 0 === key.indexOf( 'usage:' ) && totals.usage ) {
 				value = totals.usage[ key.slice( 6 ) ] || 0;
+			} else if ( 0 === key.indexOf( 'suggestion:' ) && totals.suggestions ) {
+				value = totals.suggestions[ key.slice( 11 ) ] || 0;
+			} else if ( 0 === key.indexOf( 'decision:' ) && totals.decisions ) {
+				value = totals.decisions[ key.slice( 9 ) ] || 0;
 			}
 			var text = formatNumber( value );
 			if ( nodes[ i ].textContent !== text ) {
@@ -350,4 +361,83 @@
 
 	render( { scan: scan, totals: config.totals, note: '' } );
 	scheduleTick();
+}() );
+
+( function () {
+	'use strict';
+
+	var forms = document.querySelectorAll( '[data-softglaze-pdft-decision-form]' );
+
+	/**
+	 * The checked radio of a group in a form, or null.
+	 */
+	function checked( form, name ) {
+		return form.querySelector( 'input[type="radio"][name="' + name + '"]:checked' );
+	}
+
+	/**
+	 * Shows the basis choice only while "Probably exempt" is chosen; the server ignores a basis
+	 * sent with any other decision.
+	 */
+	function syncBasis( form ) {
+		var basis = form.querySelector( '[data-softglaze-pdft-basis-choice]' );
+		var decision = checked( form, 'softglaze_pdft_decision' );
+		if ( basis ) {
+			basis.hidden = ! decision || 'probably_exempt' !== decision.value;
+		}
+	}
+
+	Array.prototype.forEach.call( forms, function ( form ) {
+		syncBasis( form );
+		form.addEventListener( 'change', function ( event ) {
+			if ( event.target && 'softglaze_pdft_decision' === event.target.name ) {
+				syncBasis( form );
+			}
+		} );
+	} );
+
+	var link = document.querySelector( 'a.softglaze-pdft-prefill' );
+	var form = document.getElementById( 'softglaze-pdft-decision-form' );
+	if ( ! link || ! form ) {
+		return;
+	}
+
+	// A real button: it acts on this page instead of loading another one.
+	var button = document.createElement( 'button' );
+	button.type = 'button';
+	button.className = link.className;
+	button.textContent = link.textContent;
+	if ( link.hasAttribute( 'aria-describedby' ) ) {
+		button.setAttribute( 'aria-describedby', link.getAttribute( 'aria-describedby' ) );
+	}
+	link.parentNode.replaceChild( button, link );
+
+	button.addEventListener( 'click', function () {
+		var decision = form.querySelector( 'input[name="softglaze_pdft_decision"][value="' + link.getAttribute( 'data-softglaze-pdft-prefill-decision' ) + '"]' );
+		var basisValue = link.getAttribute( 'data-softglaze-pdft-prefill-basis' );
+		var basis = basisValue ? form.querySelector( 'input[name="softglaze_pdft_basis"][value="' + basisValue + '"]' ) : null;
+		if ( ! decision ) {
+			return;
+		}
+		decision.checked = true;
+		if ( basis ) {
+			basis.checked = true;
+		}
+		syncBasis( form );
+
+		var status = document.querySelector( '.softglaze-pdft-prefill-status' );
+		var message = link.getAttribute( 'data-softglaze-pdft-prefill-message' );
+		if ( status && message ) {
+			var notice = document.createElement( 'div' );
+			notice.className = 'notice inline notice-info';
+			var text = document.createElement( 'p' );
+			text.textContent = message;
+			notice.appendChild( text );
+			while ( status.firstChild ) {
+				status.removeChild( status.firstChild );
+			}
+			status.appendChild( notice );
+		}
+		decision.focus();
+	} );
 }() );

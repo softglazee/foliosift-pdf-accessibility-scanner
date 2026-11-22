@@ -27,7 +27,22 @@ final class Document_Query {
 	/**
 	 * View-state keys, in the order they appear in URLs.
 	 */
-	const KEYS = array( 'signal', 'source', 'scan_status', 'used', 'posted_from', 'posted_to', 's', 'orderby', 'order', 'paged' );
+	const KEYS = array( 'signal', 'source', 'scan_status', 'used', 'suggestion', 'decision', 'workflow', 'assignee', 'differs', 'cutoff', 'posted_from', 'posted_to', 's', 'orderby', 'order', 'paged' );
+
+	/**
+	 * Keys that filter the list (every key but the sort and the page).
+	 */
+	const FILTER_KEYS = array( 'signal', 'source', 'scan_status', 'used', 'suggestion', 'decision', 'workflow', 'assignee', 'differs', 'cutoff', 'posted_from', 'posted_to', 's' );
+
+	/**
+	 * Suggestion filter values: the suggestions, and `none` for rows not worked out yet.
+	 */
+	const SUGGESTIONS = array( 'needs_profile', 'probably_exempt', 'archive_candidate', 'fix', 'needs_answers', 'none' );
+
+	/**
+	 * "Posted before or after the cut-off" filter values; ignored while no profile is set.
+	 */
+	const CUTOFF = array( 'before', 'after' );
 
 	/**
 	 * Signal filter values. Signals of a file's content match only files that were read.
@@ -98,6 +113,12 @@ final class Document_Query {
 			'source'      => isset( $_GET['source'] ) ? sanitize_key( wp_unslash( $_GET['source'] ) ) : '',
 			'scan_status' => isset( $_GET['scan_status'] ) ? sanitize_key( wp_unslash( $_GET['scan_status'] ) ) : '',
 			'used'        => isset( $_GET['used'] ) ? sanitize_key( wp_unslash( $_GET['used'] ) ) : '',
+			'suggestion'  => isset( $_GET['suggestion'] ) ? sanitize_key( wp_unslash( $_GET['suggestion'] ) ) : '',
+			'decision'    => isset( $_GET['decision'] ) ? sanitize_key( wp_unslash( $_GET['decision'] ) ) : '',
+			'workflow'    => isset( $_GET['workflow'] ) ? sanitize_key( wp_unslash( $_GET['workflow'] ) ) : '',
+			'assignee'    => isset( $_GET['assignee'] ) ? sanitize_key( wp_unslash( $_GET['assignee'] ) ) : '',
+			'differs'     => isset( $_GET['differs'] ) ? sanitize_key( wp_unslash( $_GET['differs'] ) ) : '',
+			'cutoff'      => isset( $_GET['cutoff'] ) ? sanitize_key( wp_unslash( $_GET['cutoff'] ) ) : '',
 			'posted_from' => isset( $_GET['posted_from'] ) ? sanitize_text_field( wp_unslash( $_GET['posted_from'] ) ) : '',
 			'posted_to'   => isset( $_GET['posted_to'] ) ? sanitize_text_field( wp_unslash( $_GET['posted_to'] ) ) : '',
 			's'           => isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '',
@@ -115,7 +136,7 @@ final class Document_Query {
 	 * the default sort and page.
 	 *
 	 * @param array<string, mixed> $raw Values, possibly from a request.
-	 * @return array{signal: string, source: string, scan_status: string, used: string, posted_from: string, posted_to: string, s: string, orderby: string, order: string, paged: int}
+	 * @return array{signal: string, source: string, scan_status: string, used: string, suggestion: string, decision: string, workflow: string, assignee: string, differs: string, cutoff: string, posted_from: string, posted_to: string, s: string, orderby: string, order: string, paged: int}
 	 */
 	public static function sanitize( array $raw ) {
 		$text = static function ( $key ) use ( $raw ) {
@@ -134,6 +155,12 @@ final class Document_Query {
 			'source'      => $pick( sanitize_key( $text( 'source' ) ), Scan_Status::SOURCES ),
 			'scan_status' => $pick( sanitize_key( $text( 'scan_status' ) ), self::SCAN_STATUSES ),
 			'used'        => $pick( sanitize_key( $text( 'used' ) ), self::USED ),
+			'suggestion'  => $pick( sanitize_key( $text( 'suggestion' ) ), self::SUGGESTIONS ),
+			'decision'    => $pick( sanitize_key( $text( 'decision' ) ), Triage::DECISIONS ),
+			'workflow'    => $pick( sanitize_key( $text( 'workflow' ) ), Triage::STATUSES ),
+			'assignee'    => self::assignee_value( $text( 'assignee' ) ),
+			'differs'     => $pick( sanitize_key( $text( 'differs' ) ), array( 'yes' ) ),
+			'cutoff'      => $pick( sanitize_key( $text( 'cutoff' ) ), self::CUTOFF ),
 			'posted_from' => self::date_value( $text( 'posted_from' ) ),
 			'posted_to'   => self::date_value( $text( 'posted_to' ) ),
 			's'           => mb_substr( sanitize_text_field( $text( 's' ) ), 0, self::SEARCH_LENGTH ),
@@ -193,7 +220,7 @@ final class Document_Query {
 	 * @return bool
 	 */
 	public function is_filtered() {
-		foreach ( array( 'signal', 'source', 'scan_status', 'used', 'posted_from', 'posted_to', 's' ) as $key ) {
+		foreach ( self::FILTER_KEYS as $key ) {
 			if ( '' !== $this->args[ $key ] ) {
 				return true;
 			}
@@ -214,6 +241,9 @@ final class Document_Query {
 		$sort   = $args['orderby'] . '_' . strtolower( $args['order'] );
 		$from   = self::day_start_gmt( $args['posted_from'], 0 );
 		$before = self::day_start_gmt( $args['posted_to'], 1 );
+		$cut    = self::cutoff_gmt();
+		$cutoff = '' === $cut ? '' : $args['cutoff'];
+		$user   = ctype_digit( $args['assignee'] ) ? (int) $args['assignee'] : 0;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; rows change every batch.
 		$ids = $wpdb->get_col(
@@ -240,6 +270,24 @@ final class Document_Query {
 				. " WHEN 'forms' THEN d.scan_status = 'analysed' AND d.has_forms = 1"
 				. " WHEN 'encrypted' THEN d.scan_status = 'encrypted'"
 				. " WHEN 'not_read' THEN d.scan_status IN ( 'corrupt', 'failed', 'too_large', 'deferred_memory', 'not_pdf' )"
+				. ' ELSE 0 END )'
+				. ' AND ( CASE %s'
+				. " WHEN '' THEN 1"
+				. " WHEN 'none' THEN d.suggestion IS NULL"
+				. ' ELSE d.suggestion = %s END )'
+				. " AND ( %s = '' OR d.triage = %s )"
+				. " AND ( %s = '' OR d.workflow_status = %s )"
+				. ' AND ( CASE %s'
+				. " WHEN '' THEN 1"
+				. " WHEN 'none' THEN d.assignee IS NULL"
+				. ' ELSE d.assignee = %d END )'
+				// A decision differs when staff recorded one and the suggestion is missing, another value, or the same with another basis.
+				// The basis test is MySQL's NOT ( a <=> b ) written as a CASE that gives 0 or 1, never NULL, because the SQLite database of WordPress Playground has no <=>: two NULLs are equal, one NULL differs.
+				. " AND ( %s = '' OR ( d.triage <> 'undecided' AND ( d.suggestion IS NULL OR d.triage <> d.suggestion OR ( d.triage = 'probably_exempt' AND ( CASE WHEN d.triage_basis IS NULL AND d.suggestion_basis IS NULL THEN 0 WHEN d.triage_basis IS NULL OR d.suggestion_basis IS NULL THEN 1 WHEN d.triage_basis = d.suggestion_basis THEN 0 ELSE 1 END ) = 1 ) ) ) )"
+				. ' AND ( CASE %s'
+				. " WHEN '' THEN 1"
+				. " WHEN 'before' THEN COALESCE( d.posted_override_gmt, d.uploaded_gmt, d.first_seen_gmt ) < %s"
+				. " WHEN 'after' THEN COALESCE( d.posted_override_gmt, d.uploaded_gmt, d.first_seen_gmt ) >= %s"
 				. ' ELSE 0 END )'
 				. " AND ( %s = '' OR COALESCE( d.posted_override_gmt, d.uploaded_gmt, d.first_seen_gmt ) >= %s )"
 				. " AND ( %s = '' OR COALESCE( d.posted_override_gmt, d.uploaded_gmt, d.first_seen_gmt ) < %s )"
@@ -280,6 +328,18 @@ final class Document_Query {
 				$args['scan_status'],
 				$args['used'],
 				$args['signal'],
+				$args['suggestion'],
+				$args['suggestion'],
+				$args['decision'],
+				$args['decision'],
+				$args['workflow'],
+				$args['workflow'],
+				$args['assignee'],
+				$user,
+				$args['differs'],
+				$cutoff,
+				$cut,
+				$cut,
 				$args['posted_from'],
 				$from,
 				$args['posted_to'],
@@ -338,7 +398,7 @@ final class Document_Query {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; rows change every batch.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT id, attachment_id, url, source, file_rel_path, file_size, page_count, pdf_version, scan_status, scan_error, is_tagged, has_struct_tree, is_marked, title, lang, text_layer, likely_scanned, has_forms, uploaded_gmt, first_seen_gmt, posted_override_gmt, usage_active, usage_total, suggestion, priority_score, triage, workflow_status, updated_gmt FROM %i WHERE id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')',
+				'SELECT id, attachment_id, url, source, file_rel_path, file_size, page_count, pdf_version, scan_status, scan_error, is_tagged, has_struct_tree, is_marked, title, lang, text_layer, likely_scanned, has_forms, uploaded_gmt, first_seen_gmt, posted_override_gmt, usage_active, usage_total, suggestion, suggestion_basis, priority_score, triage, triage_basis, workflow_status, assignee, updated_gmt FROM %i WHERE id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')',
 				array_merge( array( Installer::table_name( 'documents' ) ), $ids )
 			),
 			ARRAY_A
@@ -381,6 +441,31 @@ final class Document_Query {
 			'gmt'    => isset( $row['first_seen_gmt'] ) ? (string) $row['first_seen_gmt'] : '',
 			'source' => 'first_seen',
 		);
+	}
+
+	/**
+	 * The cut-off moment of the profile in Settings, in UTC, or '' while none is set.
+	 *
+	 * @return string
+	 */
+	public static function cutoff_gmt() {
+		$date = Rule_Profiles::cutoff_date( Settings::get( 'rule_profile' ), Settings::get( 'custom_cutoff' ) );
+		$gmt  = null === $date ? null : Rule_Profiles::cutoff_gmt( $date, wp_timezone() );
+		return null === $gmt ? '' : $gmt;
+	}
+
+	/**
+	 * An assignee filter value: '' (anyone), `none` (nobody), or a user ID as digits.
+	 *
+	 * @param string $value Value entered.
+	 * @return string
+	 */
+	private static function assignee_value( $value ) {
+		$value = sanitize_key( $value );
+		if ( 'none' === $value ) {
+			return 'none';
+		}
+		return 1 === preg_match( '/^[1-9][0-9]{0,18}$/', $value ) ? $value : '';
 	}
 
 	/**

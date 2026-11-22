@@ -9,6 +9,7 @@ namespace SoftGlaze\PdfTriage\Admin;
 
 use SoftGlaze\PdfTriage\Installer;
 use SoftGlaze\PdfTriage\Plugin;
+use SoftGlaze\PdfTriage\Triage;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -131,7 +132,7 @@ final class Media_Integration {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; one query for the whole page of attachments.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT id, attachment_id, url, source, file_rel_path, scan_status, scan_error, is_tagged, title, lang, text_layer, likely_scanned, usage_active, usage_total, triage FROM %i WHERE attachment_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')',
+				'SELECT id, attachment_id, url, source, file_rel_path, scan_status, scan_error, is_tagged, title, lang, text_layer, likely_scanned, usage_active, usage_total, triage, triage_basis FROM %i WHERE attachment_id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ')',
 				array_merge( array( Installer::table_name( 'documents' ) ), $ids )
 			),
 			ARRAY_A
@@ -229,7 +230,7 @@ final class Media_Integration {
 	 * The badges, a link to the detail view and, in the field, the title read from the file.
 	 *
 	 * @param array<string, string|null>|false $row  Document row, or false when the PDF is not listed.
-	 * @param bool                             $full Whether to add the title and the decision (attachment field).
+	 * @param bool                             $full Whether to add the title and the use (attachment field).
 	 * @return string Escaped HTML.
 	 */
 	private static function summary( $row, $full ) {
@@ -255,9 +256,9 @@ final class Media_Integration {
 				)
 			);
 			$html .= '</p>';
-			// TODO(Phase 5b): the staff decision instead of "not set yet" (blueprint section 9.1).
-			$html .= '<p class="softglaze-pdft-media-line"><span class="softglaze-pdft-media-label">' . esc_html__( 'Decision:', 'foliosift-pdf-accessibility-scanner' ) . '</span> ' . esc_html__( 'not set yet', 'foliosift-pdf-accessibility-scanner' ) . '</p>';
 		}
+		// The staff decision, in the column and in the field (blueprint section 11.8).
+		$html .= '<p class="softglaze-pdft-media-line"><span class="softglaze-pdft-media-label">' . esc_html__( 'Decision:', 'foliosift-pdf-accessibility-scanner' ) . '</span> ' . esc_html( Triage::decision_label( $row['triage'], $row['triage_basis'] ) ) . '</p>';
 		$html .= '<p class="softglaze-pdft-media-link"><a href="' . esc_url( Menu::document_url( (int) $row['id'] ) ) . '">';
 		$html .= esc_html__( 'Foliosift details', 'foliosift-pdf-accessibility-scanner' );
 		/* translators: %s: file name. */

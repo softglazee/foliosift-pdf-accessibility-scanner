@@ -7,10 +7,12 @@
 
 namespace SoftGlaze\PdfTriage\Admin;
 
+use SoftGlaze\PdfTriage\Classifier;
 use SoftGlaze\PdfTriage\Document_Query;
 use SoftGlaze\PdfTriage\Plugin;
 use SoftGlaze\PdfTriage\Requirements;
 use SoftGlaze\PdfTriage\Scan_Status;
+use SoftGlaze\PdfTriage\Triage;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -34,7 +36,7 @@ final class Documents_Screen {
 	/**
 	 * Result keys the bulk handler may pass back in softglaze_pdft_notice.
 	 */
-	const NOTICES = array( 'reanalyse_started', 'reanalyse_running', 'reanalyse_paused', 'reanalyse_off', 'reanalyse_none', 'bulk_choose', 'bulk_no_items' );
+	const NOTICES = array( 'reanalyse_started', 'reanalyse_running', 'reanalyse_paused', 'reanalyse_off', 'reanalyse_none', 'bulk_choose', 'bulk_no_items', 'bulk_decision_done', 'bulk_status_done', 'bulk_answers_done', 'bulk_assign_done' );
 
 	/**
 	 * The list, created on load-{hook} so that its columns are known to Screen Options.
@@ -142,7 +144,6 @@ final class Documents_Screen {
 	 * @return void
 	 */
 	private function render_filters( array $args ) {
-		// TODO(Phase 5b): suggestion, decision, workflow status, "decision differs from suggestion", assignee, and posted before or after the cut-off (blueprint section 11.3).
 		$signals = array(
 			'untagged'       => __( 'Untagged', 'foliosift-pdf-accessibility-scanner' ),
 			'partly_tagged'  => __( 'Partly tagged', 'foliosift-pdf-accessibility-scanner' ),
@@ -164,12 +165,30 @@ final class Documents_Screen {
 		foreach ( Document_Query::SCAN_STATUSES as $status ) {
 			$statuses[ $status ] = Scan_Status::status_label( $status );
 		}
-		$used = array(
+		$used        = array(
 			'active'        => __( 'Used on published pages', 'foliosift-pdf-accessibility-scanner' ),
 			'inactive_only' => __( 'Linked only from drafts, private pages, the archive area or inactive widgets', 'foliosift-pdf-accessibility-scanner' ),
 			'none'          => __( 'No link to it found on this site', 'foliosift-pdf-accessibility-scanner' ),
 		);
-		$keep = array_intersect_key( Document_Query::view_args( $args ), array_flip( array( 'orderby', 'order' ) ) );
+		$suggestions = array();
+		foreach ( Classifier::SUGGESTIONS as $suggestion ) {
+			$suggestions[ $suggestion ] = Triage::suggestion_label( $suggestion );
+		}
+		$suggestions['none'] = Triage::suggestion_label( null );
+		$decisions           = array();
+		foreach ( Triage::DECISIONS as $decision ) {
+			$decisions[ $decision ] = Triage::decision_label( $decision );
+		}
+		$workflow = array();
+		foreach ( Triage::STATUSES as $status ) {
+			$workflow[ $status ] = Triage::status_label( $status );
+		}
+		$assignees = array( 'none' => __( 'Nobody', 'foliosift-pdf-accessibility-scanner' ) );
+		foreach ( Triage::assignable_users() as $user ) {
+			$assignees[ (string) $user->ID ] = (string) $user->display_name;
+		}
+		$cutoff = Document_Query::cutoff_gmt();
+		$keep   = array_intersect_key( Document_Query::view_args( $args ), array_flip( array( 'orderby', 'order' ) ) );
 		?>
 		<form method="get" action="<?php echo esc_url( admin_url( 'upload.php' ) ); ?>" class="softglaze-pdft-filters" role="search" aria-labelledby="softglaze-pdft-filters-title">
 			<input type="hidden" name="page" value="<?php echo esc_attr( Menu::SLUG ); ?>" />
@@ -186,7 +205,28 @@ final class Documents_Screen {
 				self::select( 'used', __( 'Where it is used', 'foliosift-pdf-accessibility-scanner' ), __( 'Anywhere or nowhere', 'foliosift-pdf-accessibility-scanner' ), $used, $args['used'] );
 				self::select( 'source', __( 'Where the file is', 'foliosift-pdf-accessibility-scanner' ), __( 'Any place', 'foliosift-pdf-accessibility-scanner' ), $sources, $args['source'] );
 				self::select( 'scan_status', __( 'Analysis status', 'foliosift-pdf-accessibility-scanner' ), __( 'Any status', 'foliosift-pdf-accessibility-scanner' ), $statuses, $args['scan_status'] );
+				self::select( 'suggestion', __( 'Suggestion', 'foliosift-pdf-accessibility-scanner' ), __( 'Any suggestion', 'foliosift-pdf-accessibility-scanner' ), $suggestions, $args['suggestion'] );
+				self::select( 'decision', __( 'Decision', 'foliosift-pdf-accessibility-scanner' ), __( 'Any decision', 'foliosift-pdf-accessibility-scanner' ), $decisions, $args['decision'] );
+				self::select( 'workflow', __( 'Status', 'foliosift-pdf-accessibility-scanner' ), __( 'Any status', 'foliosift-pdf-accessibility-scanner' ), $workflow, $args['workflow'] );
+				self::select( 'assignee', __( 'Assigned to', 'foliosift-pdf-accessibility-scanner' ), __( 'Anyone or nobody', 'foliosift-pdf-accessibility-scanner' ), $assignees, $args['assignee'] );
+				if ( '' !== $cutoff ) {
+					self::select(
+						'cutoff',
+						/* translators: %s: cut-off date of the rule profile. */
+						sprintf( __( 'Posted before or after %s', 'foliosift-pdf-accessibility-scanner' ), Signal_Badges::date_text( $cutoff ) ),
+						__( 'Any date', 'foliosift-pdf-accessibility-scanner' ),
+						array(
+							'before' => __( 'Before the cut-off', 'foliosift-pdf-accessibility-scanner' ),
+							'after'  => __( 'On or after the cut-off', 'foliosift-pdf-accessibility-scanner' ),
+						),
+						$args['cutoff']
+					);
+				}
 				?>
+				<p class="softglaze-pdft-filter softglaze-pdft-filter-check">
+					<input type="checkbox" id="softglaze-pdft-filter-differs" name="differs" value="yes"<?php checked( 'yes', $args['differs'] ); ?> />
+					<label for="softglaze-pdft-filter-differs"><?php esc_html_e( 'Decision differs from suggestion', 'foliosift-pdf-accessibility-scanner' ); ?></label>
+				</p>
 				<p class="softglaze-pdft-filter">
 					<label for="softglaze-pdft-posted-from"><?php esc_html_e( 'Posted from', 'foliosift-pdf-accessibility-scanner' ); ?></label>
 					<input type="date" id="softglaze-pdft-posted-from" name="posted_from" value="<?php echo esc_attr( $args['posted_from'] ); ?>" min="1990-01-01" max="2100-12-31" />
@@ -275,6 +315,11 @@ final class Documents_Screen {
 			return;
 		}
 
+		if ( 0 === strpos( $notice, 'bulk_' ) && '_done' === substr( $notice, -5 ) ) {
+			$this->render_bulk_done( $notice, $count, $skipped );
+			return;
+		}
+
 		$waiting = sprintf(
 			/* translators: %s: number of files. */
 			_n( '%s file is waiting to be read again.', '%s files are waiting to be read again.', $count, 'foliosift-pdf-accessibility-scanner' ),
@@ -312,6 +357,41 @@ final class Documents_Screen {
 		$success = in_array( $notice, array( 'reanalyse_started', 'reanalyse_running' ), true );
 		?>
 		<div class="notice inline <?php echo esc_attr( $success ? 'notice-success' : 'notice-info' ); ?>">
+			<p><?php echo esc_html( $message ); ?></p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * The result of a bulk action that recorded a staff choice.
+	 *
+	 * @param string $notice  bulk_decision_done, bulk_status_done, bulk_answers_done or bulk_assign_done.
+	 * @param int    $count   Files changed.
+	 * @param int    $skipped Files that already had the value.
+	 * @return void
+	 */
+	private function render_bulk_done( $notice, $count, $skipped ) {
+		$done    = array(
+			/* translators: %s: number of files. */
+			'bulk_decision_done' => _n( 'Your decision was recorded for %s file.', 'Your decision was recorded for %s files.', $count, 'foliosift-pdf-accessibility-scanner' ),
+			/* translators: %s: number of files. */
+			'bulk_status_done'   => _n( 'The status was set on %s file.', 'The status was set on %s files.', $count, 'foliosift-pdf-accessibility-scanner' ),
+			/* translators: %s: number of files. */
+			'bulk_answers_done'  => _n( 'The answers were saved on %s file, and its suggestion was worked out again.', 'The answers were saved on %s files, and their suggestions were worked out again.', $count, 'foliosift-pdf-accessibility-scanner' ),
+			/* translators: %s: number of files. */
+			'bulk_assign_done'   => _n( '%s file was assigned.', '%s files were assigned.', $count, 'foliosift-pdf-accessibility-scanner' ),
+		);
+		$message = sprintf( $done[ $notice ], number_format_i18n( $count ) );
+		if ( $skipped > 0 ) {
+			$message .= ' ' . sprintf(
+				/* translators: %s: number of files. */
+				_n( '%s selected file already had this value and was left as it is.', '%s selected files already had this value and were left as they are.', $skipped, 'foliosift-pdf-accessibility-scanner' ),
+				number_format_i18n( $skipped )
+			);
+		}
+		$message .= ' ' . __( 'Each change is recorded in the file\'s history.', 'foliosift-pdf-accessibility-scanner' );
+		?>
+		<div class="notice inline notice-success">
 			<p><?php echo esc_html( $message ); ?></p>
 		</div>
 		<?php

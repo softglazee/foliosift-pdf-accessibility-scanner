@@ -363,6 +363,33 @@ final class Link_Discovery {
 	}
 
 	/**
+	 * One unit of the `archive` step: the posts that link PDFs, after the cursor, placed in or out
+	 * of the archive area again from their current address (blueprint section 15: a change of
+	 * archive_prefixes applies to the links already recorded). Reads no content and no file.
+	 *
+	 * @param int $cursor Last post ID handled; 0 to start.
+	 * @return array{cursor: int, items: int, links: int, done: bool}
+	 */
+	public function archive_page( $cursor ) {
+		$cursor   = absint( $cursor );
+		$ids      = $this->usage->object_ids_after( 'post', $cursor, self::POSTS_PER_UNIT );
+		$affected = array();
+		if ( ! empty( $ids ) ) {
+			_prime_post_caches( $ids, false, false );
+		}
+		foreach ( $ids as $id ) {
+			$cursor = $id;
+			$post   = get_post( $id );
+			if ( $post instanceof \WP_Post ) {
+				$affected = array_merge( $affected, $this->usage->update_object( 'post', $id, $this->post_meta_values( $post ) ) );
+			}
+		}
+		$this->usage->recompute( $affected );
+
+		return self::page( $cursor, count( $ids ), 0, count( $ids ) < self::POSTS_PER_UNIT );
+	}
+
+	/**
 	 * One unit of `finishing`: deletes up to 500 usage rows last seen before the full scan
 	 * started, and recomputes their documents.
 	 *
@@ -842,7 +869,6 @@ final class Link_Discovery {
 	 */
 	private function post_meta_values( \WP_Post $post ) {
 		$archive = false;
-		// TODO(Phase 5b): when archive_prefixes changes, recompute in_archive_area and usage_active with the suggestions (blueprint section 15); until then the next full scan does it.
 		// Drafts and pending posts have no address of their own yet (get_permalink() gives ?p=N).
 		if ( ! empty( Settings::get( 'archive_prefixes' ) ) && in_array( $post->post_status, array( 'publish', 'private', 'future' ), true ) && is_post_type_viewable( $post->post_type ) ) {
 			$archive = self::in_archive_area( (string) get_permalink( $post ) );

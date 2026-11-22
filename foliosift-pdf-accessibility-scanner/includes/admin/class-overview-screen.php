@@ -7,25 +7,36 @@
 
 namespace SoftGlaze\PdfTriage\Admin;
 
+use SoftGlaze\PdfTriage\Classifier;
+use SoftGlaze\PdfTriage\Document_Query;
 use SoftGlaze\PdfTriage\Plugin;
 use SoftGlaze\PdfTriage\Queue_Runner;
+use SoftGlaze\PdfTriage\Repository;
 use SoftGlaze\PdfTriage\Requirements;
+use SoftGlaze\PdfTriage\Rule_Profiles;
 use SoftGlaze\PdfTriage\Scan_Status;
 use SoftGlaze\PdfTriage\Settings;
+use SoftGlaze\PdfTriage\Triage;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
 /**
- * The scan box, the counts, the signal summary with the files that could not be read, and the
- * System box (blueprint section 11.2, the parts built in Phases 1b and 2b).
+ * The scan box, the counts, the rule profile box, the suggestion and decision breakdown, the
+ * highest-priority files, the signal summary with the files that could not be read, and the
+ * System box (blueprint section 11.2).
  *
  * Everything is printed by PHP and works without JavaScript: the buttons are admin-post forms.
  * admin.js then takes over the same buttons, sends one REST request at a time and updates the
  * elements that carry a data-softglaze-pdft-* attribute.
  */
 final class Overview_Screen {
+
+	/**
+	 * Files in the "Highest priority" list.
+	 */
+	const PRIORITY_LIMIT = 10;
 
 	/**
 	 * Result keys the admin-post handler may pass back in softglaze_pdft_notice.
@@ -51,14 +62,14 @@ final class Overview_Screen {
 			<?php $this->render_notice(); ?>
 			<?php $this->render_scan_box( $scan ); ?>
 			<?php $this->render_counts( $totals ); ?>
+			<?php $this->render_profile_box(); ?>
+			<?php $this->render_breakdown( $totals ); ?>
+			<?php $this->render_priority(); ?>
 			<?php $this->render_signals( $totals ); ?>
 			<?php $this->render_unreadable( $totals ); ?>
 			<?php $this->render_system_box( $scan ); ?>
 			<?php $this->render_credits(); ?>
-			<?php
-			// TODO(Phase 5b): suggestion and decision breakdown, the "Highest priority" list and the rule profile box.
-			Menu::render_footer();
-			?>
+			<?php Menu::render_footer(); ?>
 		</div>
 		<?php
 	}
@@ -226,6 +237,129 @@ final class Overview_Screen {
 				<?php $this->render_stat_list( $statuses ); ?>
 			</section>
 		</div>
+		<?php
+	}
+
+	/**
+	 * The rule profile in force and its cut-off, or "Not set" with a link to Settings, and whether
+	 * the suggestions are being worked out again.
+	 *
+	 * @return void
+	 */
+	private function render_profile_box() {
+		$profile = Settings::get( 'rule_profile' );
+		$profile = Rule_Profiles::exists( $profile ) ? $profile : '';
+		$cutoff  = Document_Query::cutoff_gmt();
+		$state   = Queue_Runner::get_state();
+		$pending = $state['recompute'] || ( 'idle' !== $state['phase'] && 'recompute' === $state['mode'] );
+		?>
+		<section class="softglaze-pdft-card softglaze-pdft-profile" aria-labelledby="softglaze-pdft-profile-title">
+			<h2 id="softglaze-pdft-profile-title"><?php esc_html_e( 'Rule profile', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
+			<?php if ( '' === $profile ) : ?>
+				<p><strong><?php esc_html_e( 'Not set', 'foliosift-pdf-accessibility-scanner' ); ?></strong></p>
+				<p><?php esc_html_e( 'Without a profile the exceptions are not evaluated and every file is suggested "Needs a rule profile".', 'foliosift-pdf-accessibility-scanner' ); ?> <a href="<?php echo esc_url( Menu::tab_url( 'settings' ) ); ?>"><?php esc_html_e( 'Choose the profile in Settings', 'foliosift-pdf-accessibility-scanner' ); ?></a></p>
+			<?php else : ?>
+				<p><strong><?php echo esc_html( Rule_Profiles::label( $profile ) ); ?></strong></p>
+				<p>
+					<?php
+					if ( '' === $cutoff ) {
+						esc_html_e( 'This profile has no valid cut-off date yet.', 'foliosift-pdf-accessibility-scanner' );
+					} else {
+						/* translators: %s: cut-off date. */
+						echo esc_html( sprintf( __( 'Cut-off: %s, from 00:00 in the site\'s time zone.', 'foliosift-pdf-accessibility-scanner' ), Signal_Badges::date_text( $cutoff ) ) );
+					}
+					?>
+					<a href="<?php echo esc_url( Menu::tab_url( 'settings' ) ); ?>"><?php esc_html_e( 'Change it in Settings', 'foliosift-pdf-accessibility-scanner' ); ?></a>
+				</p>
+			<?php endif; ?>
+			<?php if ( $pending ) : ?>
+				<p class="softglaze-pdft-recompute-note"><?php esc_html_e( 'The suggestions are being worked out again after a settings change. No file is read again.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
+			<?php endif; ?>
+		</section>
+		<?php
+	}
+
+	/**
+	 * Files per suggestion and per decision, each linked to that view of the Documents list.
+	 *
+	 * @param array<string, mixed> $totals From Scan_Status::totals().
+	 * @return void
+	 */
+	private function render_breakdown( array $totals ) {
+		$suggestions = array();
+		foreach ( array_merge( Classifier::SUGGESTIONS, array( 'none' ) ) as $suggestion ) {
+			$suggestions[ $suggestion ] = Triage::suggestion_label( 'none' === $suggestion ? null : $suggestion );
+		}
+		$decisions = array();
+		foreach ( Triage::DECISIONS as $decision ) {
+			$decisions[ $decision ] = Triage::decision_label( $decision );
+		}
+		?>
+		<div class="softglaze-pdft-columns">
+			<section class="softglaze-pdft-card" aria-labelledby="softglaze-pdft-suggestions-title">
+				<h2 id="softglaze-pdft-suggestions-title"><?php esc_html_e( 'Suggestions', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
+				<?php $this->render_link_list( 'suggestion', $suggestions, $totals['suggestions'] ); ?>
+				<p class="description"><?php esc_html_e( 'Worked out by the plugin from the exception checklists. A suggestion is not a decision.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
+			</section>
+			<section class="softglaze-pdft-card" aria-labelledby="softglaze-pdft-decisions-title">
+				<h2 id="softglaze-pdft-decisions-title"><?php esc_html_e( 'Decisions', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
+				<?php $this->render_link_list( 'decision', $decisions, $totals['decisions'] ); ?>
+				<p class="description">
+					<?php esc_html_e( 'Recorded by your staff.', 'foliosift-pdf-accessibility-scanner' ); ?>
+					<a href="<?php echo esc_url( Menu::documents_url( array( 'differs' => 'yes' ) ) ); ?>"><?php esc_html_e( 'Files whose decision differs from the suggestion', 'foliosift-pdf-accessibility-scanner' ); ?></a>
+				</p>
+			</section>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Labelled numbers whose labels link to the filtered Documents list.
+	 *
+	 * @param string                $filter Filter key of the Documents list.
+	 * @param array<string, string> $labels Value => label.
+	 * @param array<string, int>    $counts Value => number.
+	 * @return void
+	 */
+	private function render_link_list( $filter, array $labels, array $counts ) {
+		?>
+		<ul class="softglaze-pdft-stats">
+			<?php foreach ( $labels as $value => $label ) : ?>
+				<li>
+					<a class="softglaze-pdft-stat-label" href="<?php echo esc_url( Menu::documents_url( array( $filter => $value ) ) ); ?>"><?php echo esc_html( $label ); ?></a>
+					<span class="softglaze-pdft-stat-number" data-softglaze-pdft-count="<?php echo esc_attr( $filter . ':' . $value ); ?>"><?php echo esc_html( number_format_i18n( isset( $counts[ $value ] ) ? (int) $counts[ $value ] : 0 ) ); ?></span>
+				</li>
+			<?php endforeach; ?>
+		</ul>
+		<?php
+	}
+
+	/**
+	 * The ten files with the highest priority score (files suggested Fix or Needs answers).
+	 *
+	 * @return void
+	 */
+	private function render_priority() {
+		$rows = ( new Repository() )->highest_priority( self::PRIORITY_LIMIT );
+		?>
+		<section class="softglaze-pdft-card softglaze-pdft-priority" aria-labelledby="softglaze-pdft-priority-title">
+			<h2 id="softglaze-pdft-priority-title"><?php esc_html_e( 'Highest priority', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
+			<?php if ( empty( $rows ) ) : ?>
+				<p><?php esc_html_e( 'No file has a priority score yet. Files suggested Fix or Needs answers get one, from where they are used and from their signals.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
+			<?php else : ?>
+				<ol class="softglaze-pdft-priority-list">
+					<?php foreach ( $rows as $row ) : ?>
+						<?php $score = (int) $row['priority_score']; ?>
+						<li>
+							<a href="<?php echo esc_url( Menu::document_url( (int) $row['id'] ) ); ?>"><?php echo esc_html( Signal_Badges::file_name( $row ) ); ?></a>
+							<span class="softglaze-pdft-note"><?php echo esc_html( Triage::suggestion_label( $row['suggestion'], $row['suggestion_basis'] ) ); ?></span>
+							<?php echo wp_kses( Document_Screen::band_badge( (string) Classifier::band( $score ), $score ), Signal_Badges::allowed_html() ); ?>
+						</li>
+					<?php endforeach; ?>
+				</ol>
+				<p><a href="<?php echo esc_url( Menu::documents_url( array( 'orderby' => 'priority_score' ) ) ); ?>"><?php esc_html_e( 'All files in priority order', 'foliosift-pdf-accessibility-scanner' ); ?></a></p>
+			<?php endif; ?>
+		</section>
 		<?php
 	}
 

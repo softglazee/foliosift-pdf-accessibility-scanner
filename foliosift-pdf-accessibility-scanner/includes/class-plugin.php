@@ -103,6 +103,8 @@ final class Plugin {
 		}
 
 		Installer::install();
+		// Deactivation removed the weekly event; a site that has the weekly scan on gets it back.
+		Queue_Runner::sync_weekly( (bool) Settings::get( 'weekly_rescan' ) );
 	}
 
 	/**

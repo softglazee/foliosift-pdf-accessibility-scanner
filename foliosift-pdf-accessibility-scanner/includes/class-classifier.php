@@ -21,9 +21,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  * suggestion is advice to staff. Nothing here, or anywhere else, copies it into the staff
  * decision (`triage`, blueprint D14).
  *
- * TODO(Phase 5b): persist suggestion, suggestion_basis, suggestion_reasons and priority_score on
- * the document rows through a recompute step of the runner (no file is read again), run when the
- * profile settings, the answers, the usage rows or an analysis change (blueprint sections 8.6 and 15).
+ * Suggestions stores the result in the four suggestion columns, row by row after an answer, a
+ * usage change or an analysis, and for every row in the runner's `suggest` step after a profile
+ * or archive-area change (blueprint sections 8.6 and 15); no file is read again for it.
  */
 final class Classifier {
 

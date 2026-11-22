@@ -76,6 +76,13 @@ final class Menu {
 	private $settings_screen;
 
 	/**
+	 * The confirmation forms of the bulk actions.
+	 *
+	 * @var Bulk_Screen
+	 */
+	private $bulk_screen;
+
+	/**
 	 * Creates the tab screens.
 	 */
 	public function __construct() {
@@ -83,6 +90,7 @@ final class Menu {
 		$this->documents_screen = new Documents_Screen();
 		$this->document_screen  = new Document_Screen();
 		$this->settings_screen  = new Settings_Screen();
+		$this->bulk_screen      = new Bulk_Screen();
 	}
 
 	/**
@@ -127,7 +135,7 @@ final class Menu {
 	 * @return void
 	 */
 	public function load_screen() {
-		if ( 'document' === self::current_view() ) {
+		if ( '' !== self::current_view() ) {
 			return;
 		}
 
@@ -158,7 +166,10 @@ final class Menu {
 			SOFTGLAZE_PDFT_VERSION
 		);
 
-		if ( 'overview' !== self::current_tab() || 'document' === self::current_view() ) {
+		$view     = self::current_view();
+		$overview = '' === $view && 'overview' === self::current_tab();
+		// The script drives the scan on Overview and fills the decision forms on the detail and bulk views.
+		if ( ! $overview && '' === $view ) {
 			return;
 		}
 
@@ -169,11 +180,13 @@ final class Menu {
 			SOFTGLAZE_PDFT_VERSION,
 			array( 'in_footer' => true )
 		);
-		wp_add_inline_script(
-			'softglaze-pdft-admin',
-			'window.softglazePdftScan = ' . wp_json_encode( Overview_Screen::script_data() ) . ';',
-			'before'
-		);
+		if ( $overview ) {
+			wp_add_inline_script(
+				'softglaze-pdft-admin',
+				'window.softglazePdftScan = ' . wp_json_encode( Overview_Screen::script_data() ) . ';',
+				'before'
+			);
+		}
 	}
 
 	/**
@@ -188,6 +201,10 @@ final class Menu {
 
 		if ( 'document' === self::current_view() ) {
 			$this->document_screen->render( self::current_document_id() );
+			return;
+		}
+		if ( 'bulk' === self::current_view() ) {
+			$this->bulk_screen->render();
 			return;
 		}
 
@@ -218,7 +235,8 @@ final class Menu {
 	}
 
 	/**
-	 * The view requested in the URL: 'document' for the detail view, '' otherwise.
+	 * The view requested in the URL: 'document' for the detail view, 'bulk' for a bulk
+	 * confirmation form, '' otherwise.
 	 *
 	 * @return string
 	 */
@@ -226,7 +244,20 @@ final class Menu {
 		// Read-only view state: the view only chooses what is shown, so it carries no nonce; the value is allow-listed below.
 		$view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 
-		return 'document' === $view ? 'document' : '';
+		return in_array( $view, array( 'document', 'bulk' ), true ) ? $view : '';
+	}
+
+	/**
+	 * Whether the detail view was asked to pre-fill its decision form with the suggestion (the
+	 * "Record this suggestion as our decision" link without JavaScript).
+	 *
+	 * @return bool
+	 */
+	public static function wants_prefill() {
+		// Read-only view state: it only pre-selects form controls and saves nothing, so it carries no nonce; the value is allow-listed.
+		$prefill = isset( $_GET['prefill'] ) ? sanitize_key( wp_unslash( $_GET['prefill'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
+
+		return 'suggestion' === $prefill;
 	}
 
 	/**
@@ -277,6 +308,29 @@ final class Menu {
 				'id'   => absint( $document_id ),
 			),
 			admin_url( 'upload.php?page=' . self::SLUG )
+		);
+	}
+
+	/**
+	 * Address of a bulk action's confirmation form for selected documents.
+	 *
+	 * @param string               $kind One of Actions::BULK_KINDS.
+	 * @param int[]                $ids  Document IDs.
+	 * @param array<string, mixed> $view List view to return to.
+	 * @return string Not escaped.
+	 */
+	public static function bulk_url( $kind, array $ids, array $view = array() ) {
+		return self::tab_url(
+			'documents',
+			array_merge(
+				Document_Query::view_args( $view ),
+				// The selection is not named `ids`: core lists that key in wp_removable_query_args(), so wp-admin would drop it from the address bar and a reload would show no files.
+				array(
+					'view'      => 'bulk',
+					'bulk'      => sanitize_key( $kind ),
+					'documents' => implode( ',', array_map( 'absint', $ids ) ),
+				)
+			)
 		);
 	}
 

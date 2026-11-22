@@ -7,8 +7,10 @@
 
 namespace SoftGlaze\PdfTriage\Admin;
 
+use SoftGlaze\PdfTriage\Classifier;
 use SoftGlaze\PdfTriage\Document_Query;
 use SoftGlaze\PdfTriage\Repository;
+use SoftGlaze\PdfTriage\Triage;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -116,13 +118,13 @@ final class Documents_List_Table extends \WP_List_Table {
 	 * @return array<string, array{0: string, 1: bool}>
 	 */
 	protected function get_sortable_columns() {
-		// TODO(Phase 5b): make Suggestion sortable by priority_score once the scores exist.
 		return array(
-			'pages'   => array( 'page_count', true ),
-			'size'    => array( 'file_size', true ),
-			'posted'  => array( 'uploaded_gmt', true ),
-			'used'    => array( 'usage_active', true ),
-			'updated' => array( 'updated_gmt', true ),
+			'suggestion' => array( 'priority_score', true ),
+			'pages'      => array( 'page_count', true ),
+			'size'       => array( 'file_size', true ),
+			'posted'     => array( 'uploaded_gmt', true ),
+			'used'       => array( 'usage_active', true ),
+			'updated'    => array( 'updated_gmt', true ),
 		);
 	}
 
@@ -136,14 +138,18 @@ final class Documents_List_Table extends \WP_List_Table {
 	}
 
 	/**
-	 * Re-analyse is the only bulk action until Phase 5.
+	 * The bulk actions (blueprint section 11.3). Each of the first four opens a confirmation form
+	 * where staff choose the value; none of them applies the plugin's suggestions (D14).
 	 *
 	 * @return array<string, string>
 	 */
 	protected function get_bulk_actions() {
-		// TODO(Phase 5b): Set decision, Set status, Set answers and Assign, each with its confirmation form; never one that applies the suggestions (blueprint section 8.6).
 		return array(
-			'reanalyse' => __( 'Re-analyse', 'foliosift-pdf-accessibility-scanner' ),
+			'set_decision' => __( 'Set decision...', 'foliosift-pdf-accessibility-scanner' ),
+			'set_status'   => __( 'Set status...', 'foliosift-pdf-accessibility-scanner' ),
+			'set_answers'  => __( 'Set answers...', 'foliosift-pdf-accessibility-scanner' ),
+			'assign'       => __( 'Assign...', 'foliosift-pdf-accessibility-scanner' ),
+			'reanalyse'    => __( 'Re-analyse', 'foliosift-pdf-accessibility-scanner' ),
 		);
 	}
 
@@ -410,8 +416,15 @@ final class Documents_List_Table extends \WP_List_Table {
 	 * @return string
 	 */
 	public function column_suggestion( $item ) {
-		// TODO(Phase 5b): the suggestion and its priority band (blueprint sections 8.4 and 8.7).
-		return Signal_Badges::none( __( 'Not set yet', 'foliosift-pdf-accessibility-scanner' ) );
+		if ( null === $item['suggestion'] ) {
+			return Signal_Badges::none( Triage::suggestion_label( null ) );
+		}
+		$html = '<span class="softglaze-pdft-suggestion">' . esc_html( Triage::suggestion_label( $item['suggestion'], $item['suggestion_basis'] ) ) . '</span>';
+		if ( null !== $item['priority_score'] ) {
+			$score = (int) $item['priority_score'];
+			$html .= Document_Screen::band_badge( (string) Classifier::band( $score ), $score );
+		}
+		return $html;
 	}
 
 	/**
@@ -421,8 +434,10 @@ final class Documents_List_Table extends \WP_List_Table {
 	 * @return string
 	 */
 	public function column_decision( $item ) {
-		// TODO(Phase 5b): the triage decision recorded by staff (blueprint section 9.1).
-		return Signal_Badges::none( __( 'Not set yet', 'foliosift-pdf-accessibility-scanner' ) );
+		if ( 'undecided' === $item['triage'] ) {
+			return '<span class="softglaze-pdft-undecided">' . esc_html( Triage::decision_label( 'undecided' ) ) . '</span>';
+		}
+		return '<strong class="softglaze-pdft-decision">' . esc_html( Triage::decision_label( $item['triage'], $item['triage_basis'] ) ) . '</strong>';
 	}
 
 	/**
@@ -432,8 +447,13 @@ final class Documents_List_Table extends \WP_List_Table {
 	 * @return string
 	 */
 	public function column_status( $item ) {
-		// TODO(Phase 5b): the workflow status (blueprint section 9.1).
-		return Signal_Badges::none( __( 'Not set yet', 'foliosift-pdf-accessibility-scanner' ) );
+		$html     = esc_html( Triage::status_label( $item['workflow_status'] ) );
+		$assignee = absint( $item['assignee'] );
+		if ( $assignee > 0 ) {
+			/* translators: %s: name of the person. */
+			$html .= '<span class="softglaze-pdft-note">' . esc_html( sprintf( __( 'Assigned to %s', 'foliosift-pdf-accessibility-scanner' ), Triage::user_name( $assignee ) ) ) . '</span>';
+		}
+		return $html;
 	}
 
 	/**

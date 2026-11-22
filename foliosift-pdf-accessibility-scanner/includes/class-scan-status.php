@@ -46,21 +46,24 @@ final class Scan_Status {
 	 * The cache holds numbers and stored codes only; the list's sentences are built on every
 	 * read, in the language of the person viewing.
 	 *
-	 * @return array{found: int, sources: array<string, int>, statuses: array<string, int>, signals: array<string, int>, usage: array<string, int>, unreadable: array<int, array<string, string>>}
+	 * @return array{found: int, sources: array<string, int>, statuses: array<string, int>, signals: array<string, int>, usage: array<string, int>, suggestions: array<string, int>, decisions: array<string, int>, unreadable: array<int, array<string, string>>}
 	 */
 	public static function totals() {
 		$cached = get_transient( self::TOTALS_TRANSIENT );
-		if ( is_array( $cached ) && isset( $cached['found'], $cached['sources'], $cached['statuses'], $cached['signals'], $cached['usage'], $cached['unreadable_rows'] ) ) {
+		if ( is_array( $cached ) && isset( $cached['found'], $cached['sources'], $cached['statuses'], $cached['signals'], $cached['usage'], $cached['suggestions'], $cached['decisions'], $cached['unreadable_rows'] ) ) {
 			return self::with_list( $cached );
 		}
 
 		$repository = new Repository();
+		$triage     = $repository->triage_counts();
 		$totals     = array(
 			'found'           => 0,
 			'sources'         => array_fill_keys( self::SOURCES, 0 ),
 			'statuses'        => array( 'queued' => 0 ),
 			'signals'         => $repository->signal_counts( self::UNREADABLE ),
 			'usage'           => $repository->usage_counts(),
+			'suggestions'     => $triage['suggestions'],
+			'decisions'       => $triage['decisions'],
 			'unreadable_rows' => $repository->rows_in_statuses( self::UNREADABLE, self::UNREADABLE_LIST ),
 		);
 		foreach ( $repository->counts() as $source => $by_status ) {
@@ -224,9 +227,15 @@ final class Scan_Status {
 		$total   = max( (int) $state['total'], $found );
 		$has_run = '' !== $state['run_id'];
 
-		$reading = in_array( $state['phase'], array( 'analyse', 'finishing' ), true );
-		$read    = (int) $state['counts']['analysed'] + (int) $state['counts']['failed'] + (int) $state['counts']['skipped'];
-		if ( $reading ) {
+		$reading   = in_array( $state['phase'], array( 'analyse', 'finishing' ), true );
+		$read      = (int) $state['counts']['analysed'] + (int) $state['counts']['failed'] + (int) $state['counts']['skipped'];
+		$suggest   = ! $idle && 'finishing' === $state['phase'] && in_array( $state['step'], Queue_Runner::RECOMPUTE_STEPS, true );
+		$suggested = min( (int) $state['suggest_done'], max( 1, (int) $state['suggest_total'] ) );
+		if ( $suggest ) {
+			// While suggestions are worked out again, the bar counts the files done against all files.
+			$max   = max( 1, (int) $state['suggest_total'] );
+			$value = 'suggest' === $state['step'] ? $suggested : 0;
+		} elseif ( $reading ) {
 			// While files are read, the bar counts the files read against those waiting when reading began.
 			$max   = max( 1, (int) $state['queue_total'], $read );
 			$value = min( $read, $max );
@@ -253,9 +262,9 @@ final class Scan_Status {
 			'progress'            => array(
 				'value' => $value,
 				'max'   => $max,
-				'text'  => $reading ? self::reading_text( $read, max( (int) $state['queue_total'], $read ) ) : self::progress_text( $found, $idle || 'discover_media' !== $state['phase'] ? $found : $total ),
+				'text'  => $suggest ? self::suggest_text( $value, $max ) : ( $reading ? self::reading_text( $read, max( (int) $state['queue_total'], $read ) ) : self::progress_text( $found, $idle || 'discover_media' !== $state['phase'] ? $found : $total ) ),
 			),
-			'progress_label'      => $reading ? __( 'PDF files read on this server', 'foliosift-pdf-accessibility-scanner' ) : __( 'PDF files found in the Media Library', 'foliosift-pdf-accessibility-scanner' ),
+			'progress_label'      => $suggest ? __( 'Files whose suggestion was worked out again', 'foliosift-pdf-accessibility-scanner' ) : ( $reading ? __( 'PDF files read on this server', 'foliosift-pdf-accessibility-scanner' ) : __( 'PDF files found in the Media Library', 'foliosift-pdf-accessibility-scanner' ) ),
 			'state_label'         => self::state_label( $idle, $paused ),
 			'message'             => self::message( $state, $idle, $paused, $found, $total ),
 			'started_text'        => self::format_gmt( $state['started_gmt'] ),
@@ -404,6 +413,22 @@ final class Scan_Status {
 	}
 
 	/**
+	 * The progress bar's text alternative while suggestions are worked out again.
+	 *
+	 * @param int $done  Files done.
+	 * @param int $total All files.
+	 * @return string
+	 */
+	private static function suggest_text( $done, $total ) {
+		return sprintf(
+			/* translators: 1: files done so far, 2: all files. */
+			_n( 'Suggestions worked out for %1$s of %2$s file', 'Suggestions worked out for %1$s of %2$s files', $total, 'foliosift-pdf-accessibility-scanner' ),
+			number_format_i18n( $done ),
+			number_format_i18n( $total )
+		);
+	}
+
+	/**
 	 * The status line that is read out when it changes (aria-live).
 	 *
 	 * @param array<string, mixed> $state  Runner state.
@@ -433,6 +458,29 @@ final class Scan_Status {
 				);
 			}
 			return $finished;
+		}
+
+		$recomputing = 'finishing' === $state['phase'] && in_array( $state['step'], Queue_Runner::RECOMPUTE_STEPS, true );
+		if ( $paused && $recomputing ) {
+			return __( 'Paused while the suggestions are worked out again. Resume continues from the same place; no file is read again.', 'foliosift-pdf-accessibility-scanner' );
+		}
+		if ( $recomputing ) {
+			if ( 'archive' === $state['step'] ) {
+				return sprintf(
+					/* translators: %s: number of pages checked so far. */
+					_n( 'The archive area changed: checking which links are inside it. %s page checked so far.', 'The archive area changed: checking which links are inside it. %s pages checked so far.', (int) $state['archive_done'], 'foliosift-pdf-accessibility-scanner' ),
+					number_format_i18n( (int) $state['archive_done'] )
+				);
+			}
+			if ( 0 === (int) $state['suggest_total'] ) {
+				return __( 'Working out the suggestions again from the stored facts and answers. No file is read again.', 'foliosift-pdf-accessibility-scanner' );
+			}
+			return sprintf(
+				/* translators: 1: files done so far, 2: all files. */
+				__( 'Working out the suggestions again from the stored facts and answers (no file is read again): %1$s of %2$s files done.', 'foliosift-pdf-accessibility-scanner' ),
+				number_format_i18n( (int) $state['suggest_done'] ),
+				number_format_i18n( max( (int) $state['suggest_done'], (int) $state['suggest_total'] ) )
+			);
 		}
 
 		if ( $paused ) {

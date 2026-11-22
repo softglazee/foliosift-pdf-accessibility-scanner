@@ -444,6 +444,39 @@ final class Repository {
 	}
 
 	/**
+	 * Source and scan status of the given documents.
+	 *
+	 * @param int[] $ids Document IDs.
+	 * @return array<int, array{source: string, scan_status: string}> Keyed by document ID, in ID order.
+	 */
+	public function statuses( array $ids ) {
+		global $wpdb;
+
+		$ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+		if ( empty( $ids ) ) {
+			return array();
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; rows change every batch.
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT id, source, scan_status FROM %i WHERE id IN (' . implode( ', ', array_fill( 0, count( $ids ), '%d' ) ) . ') ORDER BY id ASC',
+				array_merge( array( $this->table_name() ), $ids )
+			),
+			ARRAY_A
+		);
+
+		$out = array();
+		foreach ( (array) $rows as $row ) {
+			$out[ (int) $row['id'] ] = array(
+				'source'      => (string) $row['source'],
+				'scan_status' => (string) $row['scan_status'],
+			);
+		}
+		return $out;
+	}
+
+	/**
 	 * How many of the given documents exist, and how many of them are waiting to be read.
 	 *
 	 * @param int[] $ids Document IDs.
@@ -589,6 +622,48 @@ final class Repository {
 			'inactive_only' => is_array( $row ) ? absint( $row['inactive_only'] ) : 0,
 			'none'          => is_array( $row ) ? absint( $row['unlinked'] ) : 0,
 		);
+	}
+
+	/**
+	 * Rows per suggestion and per staff decision, for the Overview breakdown. Every row counts,
+	 * as in the Documents list the breakdown links to.
+	 *
+	 * @return array{suggestions: array<string, int>, decisions: array<string, int>} `none` counts rows without a suggestion yet.
+	 */
+	public function triage_counts() {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; the counts change with every staff change and batch.
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT suggestion, triage, COUNT(*) AS total FROM %i GROUP BY suggestion, triage', $this->table_name() ), ARRAY_A );
+
+		$counts = array(
+			'suggestions' => array_fill_keys( array_merge( Classifier::SUGGESTIONS, array( 'none' ) ), 0 ),
+			'decisions'   => array_fill_keys( Triage::DECISIONS, 0 ),
+		);
+		foreach ( (array) $rows as $row ) {
+			$suggestion = null === $row['suggestion'] ? 'none' : (string) $row['suggestion'];
+			if ( isset( $counts['suggestions'][ $suggestion ] ) ) {
+				$counts['suggestions'][ $suggestion ] += (int) $row['total'];
+			}
+			if ( isset( $counts['decisions'][ (string) $row['triage'] ] ) ) {
+				$counts['decisions'][ (string) $row['triage'] ] += (int) $row['total'];
+			}
+		}
+		return $counts;
+	}
+
+	/**
+	 * The rows with the highest priority score (blueprint section 11.2, "Highest priority").
+	 *
+	 * @param int $limit Most rows.
+	 * @return array<int, array<string, string|null>>
+	 */
+	public function highest_priority( $limit ) {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; scores change with every recompute.
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, attachment_id, url, source, file_rel_path, suggestion, suggestion_basis, priority_score, triage, triage_basis FROM %i WHERE priority_score IS NOT NULL ORDER BY priority_score DESC, id ASC LIMIT %d', $this->table_name(), max( 1, absint( $limit ) ) ), ARRAY_A );
+		return is_array( $rows ) ? $rows : array();
 	}
 
 	/**
