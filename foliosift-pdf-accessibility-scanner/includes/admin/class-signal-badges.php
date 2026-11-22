@@ -14,13 +14,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Turns stored values into escaped HTML. The Documents list, the detail screen and the Media
- * Library column and field all print through here, so a value read from a PDF is escaped the
- * same way everywhere.
+ * Turns stored values into escaped HTML, so a value read from a PDF is escaped the same way on
+ * every screen.
  *
- * A badge always carries its meaning as text; the icon shape repeats it and the colour repeats
- * it again (blueprint section 11.10). Signals are named for what they are, never as a verdict
- * about the file.
+ * A badge carries its meaning as text; icon and colour only repeat it. Signals are named for what
+ * they are, never as a verdict.
  */
 final class Signal_Badges {
 
@@ -36,8 +34,7 @@ final class Signal_Badges {
 	);
 
 	/**
-	 * The markup these helpers produce, for wp_kses() where already escaped HTML is printed: a
-	 * second check that nothing else can reach the page.
+	 * The markup these helpers produce, for wp_kses() as a second check on escaped HTML.
 	 *
 	 * @return array<string, array<string, bool>>
 	 */

@@ -12,19 +12,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Reads the first 1,024 and the last 65,536 bytes of a local file (blueprint section 5.1) and
- * hashes it with hash_file(), which streams, unless it is over the hash limit. The file is never
- * loaded whole, included or run, so the scan costs the same small amount of memory for a 1 KB
- * file and a 1 GB one.
+ * Reads the first 1,024 and the last 65,536 bytes of a local file and hashes it with the
+ * streaming hash_file(), so memory use does not grow with the file size.
  *
- * Callers pass a path they already resolved with realpath() inside the uploads folder; nothing
- * here takes a path from a request.
+ * Callers pass a path already resolved with realpath() inside the uploads folder.
  */
 final class Quick_Scan {
 
 	/**
-	 * Bytes read from the start: the header must begin there, and ISO 32000-1 Annex F puts the
-	 * linearization dictionary there too.
+	 * Bytes read from the start, where the header and the linearization dictionary are.
 	 */
 	const HEAD_BYTES = 1024;
 
@@ -36,14 +32,10 @@ final class Quick_Scan {
 	/**
 	 * Scans one file.
 	 *
-	 * `status` is null when the bytes look like a PDF and the full parse may run, `not_pdf` when
-	 * no `%PDF-` is in the first 1,024 bytes (an empty file included), `missing` when no regular
-	 * file is at the path, and `unreadable` when the path cannot or may not be read. `unreadable`
-	 * is not a stored scan status: Pdf_Analyser stores it as `corrupt` with the code `unreadable`.
-	 *
-	 * A file larger than `$hash_limit` is not hashed (`file_sha1` is null): Pdf_Analyser passes its
-	 * size cap, because such a file is never parsed, and reading a very large file in full can
-	 * outlast the worker before the row is claimed, where no stop would be recorded.
+	 * `status` is null when the full parse may run, `not_pdf` when no `%PDF-` is in the first
+	 * 1,024 bytes, `missing` when no regular file is at the path, and `unreadable` otherwise.
+	 * A file larger than `$hash_limit` is not hashed: it is never parsed, and hashing a very large
+	 * file could outlast the worker before the row is claimed.
 	 *
 	 * @param string $path       Absolute path, already contained inside the uploads folder.
 	 * @param int    $hash_limit Largest file hashed, in bytes; 0 hashes every file.
@@ -105,8 +97,8 @@ final class Quick_Scan {
 		$facts['eof_count'] = substr_count( $tail, '%%EOF' );
 		$facts['has_eof']   = $facts['eof_count'] > 0;
 
-		// A reference or a dictionary must follow, so the word in ordinary text does not count. The head
-		// is searched too because a linearized file keeps its full trailer near the start.
+		// A reference or dictionary must follow, so the word in ordinary text does not count. The head
+		// is searched too: a linearized file keeps its full trailer near the start.
 		$encrypt               = '/\/Encrypt(?:\s+[0-9]+\s+[0-9]+\s+R|\s*<<)/';
 		$facts['is_encrypted'] = 1 === preg_match( $encrypt, $tail ) || 1 === preg_match( $encrypt, $head );
 
@@ -119,8 +111,7 @@ final class Quick_Scan {
 	/**
 	 * Whether a path may be handed to the filesystem functions at all.
 	 *
-	 * Anything with a scheme (`phar://`, `http://`, `php://`, `data:`, `file://`, ...) is refused
-	 * before is_file() sees it: is_file() on a phar:// path unserializes the archive's metadata on
+	 * Any scheme is refused before is_file() sees it: is_file() on phar:// unserializes metadata on
 	 * PHP 7.4, and a URL would be an outbound request. A one-letter prefix is a Windows drive.
 	 *
 	 * @param mixed $path Candidate path.
@@ -142,7 +133,7 @@ final class Quick_Scan {
 	 * @return string|null Null when the read failed.
 	 */
 	private function read( $path, $offset, $length ) {
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- bounded read (offset and length) of a local file inside uploads; plain paths only, so no URL can reach it.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- bounded read of a local file inside uploads; plain paths only.
 		$bytes = file_get_contents( $path, false, null, $offset, $length );
 
 		return false === $bytes ? null : $bytes;

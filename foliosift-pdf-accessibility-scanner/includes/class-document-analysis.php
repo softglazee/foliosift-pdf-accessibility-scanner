@@ -12,14 +12,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Connects the analyser to the documents table: finds the file through the attachment's stored
- * path, claims the row before a parse, stores the outcome, and ends the claims of a worker that
- * stopped (blueprint sections 5.4 and 5.5).
+ * Locates, claims, analyses and stores one document row, and ends the claims of stopped workers.
  *
- * A file gets two attempts. A parse that stops PHP (a fatal error, memory exhaustion, a timeout,
- * or a crash no handler sees) leaves its row `scanning`; the shutdown handler, or else the next
- * tick once the claim is ten minutes old, puts it back to `queued` after the first stop and
- * marks it `failed` after the second.
+ * A file gets two attempts: a parse that stops PHP leaves its row `scanning`; the shutdown handler,
+ * or a later tick once the claim is ten minutes old, requeues it once and then marks it `failed`.
  */
 final class Document_Analysis {
 
@@ -34,7 +30,7 @@ final class Document_Analysis {
 	const STALE_SECONDS = 600;
 
 	/**
-	 * Attempts per file (section 5.4).
+	 * Attempts per file.
 	 */
 	const MAX_ATTEMPTS = 2;
 
@@ -93,9 +89,8 @@ final class Document_Analysis {
 	/**
 	 * Analyses one document row that is waiting for analysis.
 	 *
-	 * The file path comes only from the attachment's _wp_attached_file (media rows) or from the
-	 * path inside uploads that a link was mapped to (linked_local rows), and goes through
-	 * Upload_Path again either way. outside_uploads and external rows are never read.
+	 * The path comes only from the attachment's _wp_attached_file or a mapped local link, and is
+	 * checked by Upload_Path again. outside_uploads and external rows are never read.
 	 *
 	 * @param array<string, string|null> $row Document row.
 	 * @return string The status stored, or '' when nothing was done.
@@ -162,8 +157,7 @@ final class Document_Analysis {
 	}
 
 	/**
-	 * Claims a row just before its parse: `scanning`, one more attempt, the quick-scan facts
-	 * (so a row whose parse stops the worker keeps them) and the marker for the shutdown handler.
+	 * Claims a row before its parse: `scanning`, one more attempt, the quick-scan facts and the marker.
 	 *
 	 * @param array<string, string|null> $row   Row as read before the claim.
 	 * @param array<string, mixed>       $quick Quick_Scan facts.
@@ -180,8 +174,7 @@ final class Document_Analysis {
 	}
 
 	/**
-	 * Ends the claims older than ten minutes: back to `queued` after a first stop, `failed`
-	 * after the second.
+	 * Ends claims older than ten minutes: `queued` after a first stop, `failed` after the second.
 	 *
 	 * @return array{requeued: int, failed: int}
 	 */
@@ -196,9 +189,9 @@ final class Document_Analysis {
 	}
 
 	/**
-	 * Records that PHP stopped while the marked document was being parsed; for the shutdown
-	 * handler. The row goes back to `queued` after its first stop and becomes `failed` after its
-	 * second, with $reason as its code; the marker is cleared.
+	 * Records, for the shutdown handler, that PHP stopped while the marked document was parsed.
+	 *
+	 * The row is requeued after its first stop and `failed` after its second; the marker is cleared.
 	 *
 	 * @param string $reason Code stored in scan_error, such as `fatal`.
 	 * @return string|null The new status, or null when no document was marked.
@@ -226,15 +219,14 @@ final class Document_Analysis {
 			$data['scanned_gmt']     = current_time( 'mysql', true );
 			$data['signals_version'] = SOFTGLAZE_PDFT_SIGNALS_VERSION;
 		}
-		// The suggestion is left to the suggest step of the run: this runs in a shutdown handler with little memory left.
+		// No suggestion here: a shutdown handler has little memory left; the run's suggest step does it.
 		$repository->save( $id, $data );
 
 		return $data['scan_status'];
 	}
 
 	/**
-	 * Stores an outcome: the status and code, every signal column (NULL when not read), the
-	 * quick-scan facts when the quick scan ran, and the bookkeeping columns.
+	 * Stores an outcome: status and code, every signal column, the quick-scan facts and bookkeeping.
 	 *
 	 * @param array<string, string|null> $row    Row as read before the analysis.
 	 * @param array<string, mixed>       $result From Pdf_Analyser::analyse(), or a location failure.
@@ -255,7 +247,7 @@ final class Document_Analysis {
 			)
 		);
 		if ( null === $result['quick'] ) {
-			// Nothing was read: the facts recorded earlier (size, hash, version) stay as they were.
+			// Nothing was read: the facts recorded earlier stay.
 			unset( $data['pdf_version'], $data['is_encrypted'] );
 		} elseif ( empty( $result['parsed'] ) ) {
 			$data = array_merge( $data, $this->quick_columns( $row, $result['quick'], $path ) );
@@ -270,7 +262,7 @@ final class Document_Analysis {
 
 		$this->repository->save( $id, $data );
 
-		// A file read before whose bytes differ now was edited: the history says so, because editing can remove an exception (blueprint section 2.3).
+		// Logged because editing a file can remove an exception that applied to it.
 		$new_key = null === $result['quick'] ? '' : self::content_key( $result['quick'], $path );
 		if ( ! empty( $row['file_sha1'] ) && '' !== $new_key && $row['file_sha1'] !== $new_key ) {
 			( new Log_Repository() )->add( $id, 'scan', (string) $row['file_sha1'], $new_key, 0 );
@@ -289,8 +281,7 @@ final class Document_Analysis {
 	}
 
 	/**
-	 * The quick-scan facts as columns, with content_changed_gmt when the file's content key (see
-	 * content_key()) differs from the one recorded before.
+	 * The quick-scan facts as columns, with content_changed_gmt when the content key changed.
 	 *
 	 * @param array<string, string|null> $row   Row as read before the analysis.
 	 * @param array<string, mixed>       $quick Quick_Scan facts.
@@ -316,11 +307,8 @@ final class Document_Analysis {
 	}
 
 	/**
-	 * What change detection compares, stored in file_sha1: the file's SHA-1, or for a file over
-	 * the size cap, which is never hashed (Quick_Scan), `s<size>m<modification time>`. So for such
-	 * a file a new size or a new modification time counts as a change of content, the same signal
-	 * that queues it again (Media_Discovery). The stamp is never 40 hexadecimal digits, so it cannot
-	 * be taken for a SHA-1.
+	 * The change-detection key stored in file_sha1: the SHA-1, or `s<size>m<mtime>` for a file over
+	 * the size cap, which is never hashed. The stamp can never be mistaken for a SHA-1.
 	 *
 	 * @param array<string, mixed> $quick Quick_Scan facts.
 	 * @param string|null          $path  The file looked at, or null when none was.

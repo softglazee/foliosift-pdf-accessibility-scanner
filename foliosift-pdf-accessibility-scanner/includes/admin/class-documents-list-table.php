@@ -21,13 +21,10 @@ if ( ! class_exists( 'WP_List_Table', false ) ) {
 }
 
 /**
- * Lists the documents table with the filters, search, sort and paging of Document_Query
- * (blueprint section 11.3).
+ * Lists the documents table with the filters, search, sort and paging of Document_Query.
  *
- * The table sits in a GET form (sort links, page number), while the row checkboxes and the
- * bulk-action select belong, through the HTML form attribute, to a separate POST form that
- * goes to admin-post.php. Forms cannot nest, and a bulk action changes state, so it must not
- * travel in the GET form.
+ * The table sits in a GET form; the checkboxes and bulk controls belong, through the form
+ * attribute, to a separate POST form, as forms cannot nest and a bulk action changes state.
  */
 final class Documents_List_Table extends \WP_List_Table {
 
@@ -92,7 +89,7 @@ final class Documents_List_Table extends \WP_List_Table {
 	}
 
 	/**
-	 * Columns (blueprint section 11.3, with Size added for sorting by file size).
+	 * Columns.
 	 *
 	 * @return array<string, string>
 	 */
@@ -138,8 +135,7 @@ final class Documents_List_Table extends \WP_List_Table {
 	}
 
 	/**
-	 * The bulk actions (blueprint section 11.3). Each of the first four opens a confirmation form
-	 * where staff choose the value; none of them applies the plugin's suggestions (D14).
+	 * The bulk actions. The first four open a confirmation form where staff choose the value.
 	 *
 	 * @return array<string, string>
 	 */
@@ -222,9 +218,7 @@ final class Documents_List_Table extends \WP_List_Table {
 	}
 
 	/**
-	 * The navigation above and below the table, without core's bulk nonce field: the nonce of
-	 * the bulk action is in its own POST form, and a nonce in this GET form would end up in the
-	 * address of every filtered or paged view.
+	 * The navigation without core's bulk nonce: the nonce lives in the POST form, not in GET URLs.
 	 *
 	 * @param string $which 'top' or 'bottom'.
 	 * @return void
@@ -247,8 +241,7 @@ final class Documents_List_Table extends \WP_List_Table {
 	}
 
 	/**
-	 * The bulk-action select and its button, both belonging to the POST form. The names differ
-	 * from core's `action`, which admin-post.php reads as the handler name.
+	 * The bulk-action select and button of the POST form, not named `action` (admin-post.php reads it).
 	 *
 	 * @param string $which 'top' or 'bottom'.
 	 * @return void

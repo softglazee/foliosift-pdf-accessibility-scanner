@@ -61,12 +61,8 @@ final class Plugin {
 	/**
 	 * Registers the hooks for this request.
 	 *
-	 * Front-end pages get no output: only the setting's registration (so that update_option() is
-	 * validated wherever it runs), the new-site install and site-deletion hooks, the REST routes,
-	 * the cron callbacks, the upload hook, the content-save hooks of link discovery and the export
-	 * link's admin_post_ hook (which only wp-admin/admin-post.php fires), none of which prints
-	 * anything. The network report's screen and handlers are added in wp-admin, and only when the
-	 * plugin is network-activated.
+	 * Front-end requests get only hooks that print nothing (settings, install, REST, cron, upload,
+	 * content saves, export). The network report is added in wp-admin when network-activated.
 	 *
 	 * @return void
 	 */
@@ -97,7 +93,7 @@ final class Plugin {
 	}
 
 	/**
-	 * Registers `wp softglaze-pdft` when WP-CLI runs, and only then (blueprint section 14).
+	 * Registers `wp softglaze-pdft` when WP-CLI runs, and only then.
 	 *
 	 * @return void
 	 */
@@ -110,9 +106,8 @@ final class Plugin {
 	/**
 	 * Activation callback: installs the current site's tables.
 	 *
-	 * Network activation installs nothing here, because a large network could not be set up in
-	 * one request: each site installs on its first admin request (Installer::maybe_install())
-	 * and new sites on wp_initialize_site.
+	 * Network activation installs nothing here, as a large network could not be set up in one
+	 * request; each site installs on its first admin request.
 	 *
 	 * @param bool $network_wide Whether the plugin is being activated for the whole network.
 	 * @return void
@@ -128,10 +123,9 @@ final class Plugin {
 	}
 
 	/**
-	 * Deactivation callback (blueprint section 16). Data stays.
+	 * Deactivation callback. Data stays.
 	 *
-	 * On network deactivation every site of this network that has the plugin's tables is
-	 * handled, 100 sites per query.
+	 * Network deactivation handles every site of this network that has the plugin's tables.
 	 *
 	 * @param bool $network_wide Whether the plugin is being deactivated for the whole network.
 	 * @return void
@@ -168,13 +162,11 @@ final class Plugin {
 	}
 
 	/**
-	 * Deactivation on the current site: pauses a running scan, removes every event of the three
-	 * cron hooks, deletes the lock and the current-document marker.
+	 * Deactivation on the current site: pauses a running scan, clears the cron hooks, deletes the
+	 * lock and the current-document marker.
 	 *
-	 * The hooks are cleared with wp_unschedule_hook(), which removes every event of a hook. Core's
-	 * function for clearing one hook removes only the events whose arguments match, so the
-	 * per-document softglaze_pdft_analyse_new events (scheduled with array( $document_id )) would
-	 * stay behind.
+	 * Uses wp_unschedule_hook(), which removes every event of a hook; wp_clear_scheduled_hook()
+	 * would miss the per-document analyse_new events, whose arguments differ.
 	 *
 	 * @return void
 	 */

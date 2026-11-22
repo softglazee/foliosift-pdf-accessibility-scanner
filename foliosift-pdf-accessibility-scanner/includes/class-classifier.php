@@ -1,7 +1,6 @@
 <?php
 /**
- * Exception checklists, the primary suggestion, its hints and the priority score
- * (blueprint sections 8.3, 8.4 and 8.7).
+ * Exception checklists, the primary suggestion, its hints and the priority score.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -15,15 +14,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Turns one document's facts and staff answers into a suggestion.
  *
- * The decision logic is pure: it reads only its arguments (the document row, its usage rows,
- * the profile settings, the site's time zone given to the constructor) and never reads an option,
- * runs a query or writes anything, so the same inputs always give the same suggestion. The
- * suggestion is advice to staff. Nothing here, or anywhere else, copies it into the staff
- * decision (`triage`, blueprint D14).
- *
- * Suggestions stores the result in the four suggestion columns, row by row after an answer, a
- * usage change or an analysis, and for every row in the runner's `suggest` step after a profile
- * or archive-area change (blueprint sections 8.6 and 15); no file is read again for it.
+ * Pure: it reads only its arguments and never queries or writes, so the same inputs always give
+ * the same suggestion. The suggestion is advice to staff and is never copied into their decision.
  */
 final class Classifier {
 
@@ -48,7 +40,7 @@ final class Classifier {
 	const STATUSES = array( self::MET, self::NOT_MET, self::UNKNOWN );
 
 	/**
-	 * Suggestions (section 8.4).
+	 * Suggestions.
 	 */
 	const SUGGESTIONS = array( 'needs_profile', 'probably_exempt', 'archive_candidate', 'fix', 'needs_answers' );
 
@@ -58,12 +50,12 @@ final class Classifier {
 	const BASES = array( 'preexisting_document', 'archived_content' );
 
 	/**
-	 * Suggestions that get a priority score (section 8.7).
+	 * Suggestions that get a priority score.
 	 */
 	const PRIORITY_SUGGESTIONS = array( 'fix', 'needs_answers' );
 
 	/**
-	 * Conditions of the two checklists (section 8.3): B for 28 CFR 35.201(b), A for 35.201(a).
+	 * Conditions of the two checklists: B for 28 CFR 35.201(b), A for 35.201(a).
 	 */
 	const PREEXISTING = array( 'B1', 'B2', 'B3', 'B4' );
 
@@ -78,8 +70,8 @@ final class Classifier {
 	const SOURCES = array( 'file_type', 'upload_date', 'answer', 'first_seen', 'file_metadata', 'change_detection', 'usage' );
 
 	/**
-	 * Words that make a linking page look like a service (section 8.4 hints). Matched at the start
-	 * of a word, so "information" or "platform" do not count as "form".
+	 * Words that make a linking page look like a service. Matched at the start of a word, so
+	 * "information" or "platform" do not count as "form".
 	 */
 	const SERVICE_WORDS = array( 'apply', 'application', 'form', 'permit', 'licen', 'register', 'registration', 'enrol', 'enroll', 'benefit', 'request' );
 
@@ -99,7 +91,7 @@ final class Classifier {
 	const BAND_MEDIUM = 30;
 
 	/**
-	 * Points of each priority part (section 8.7).
+	 * Points of each priority part.
 	 */
 	const POINTS = array(
 		'used_on_active_pages' => 30,
@@ -141,10 +133,9 @@ final class Classifier {
 	/**
 	 * Evaluates one document.
 	 *
-	 * @param array<string, mixed>             $document      Document row (columns of softglaze_pdft_documents).
-	 * @param array<int, array<string, mixed>> $usage_rows    Its usage rows (context, object_type,
-	 *                                                         post_status, in_archive_area), each with
-	 *                                                         the linking object's title and slug.
+	 * @param array<string, mixed>             $document      Document row.
+	 * @param array<int, array<string, mixed>> $usage_rows    Its usage rows, each with the linking
+	 *                                                         object's title and slug.
 	 * @param mixed                            $profile       The rule_profile setting.
 	 * @param mixed                            $custom_cutoff The custom_cutoff setting.
 	 * @return array<string, mixed> profile, cutoff, cutoff_gmt, posted, checklists, suggestion,
@@ -200,7 +191,7 @@ final class Classifier {
 	}
 
 	/**
-	 * The primary suggestion from the two checklists alone (section 8.4).
+	 * The primary suggestion from the two checklists alone.
 	 *
 	 * @param array<string, array<string, array<string, mixed>>> $checklists 'preexisting' (B1-B4) and 'archived' (A1-A4).
 	 * @return array{suggestion: string, basis: string|null, reasons: string[]}
@@ -276,10 +267,9 @@ final class Classifier {
 	}
 
 	/**
-	 * The priority score of a document (section 8.7). No traffic data is used.
+	 * The priority score of a document. No traffic data is used.
 	 *
-	 * Signal parts count only for an analysed file, as the signal filters of the list do; a
-	 * partly tagged file and a partial text layer add nothing.
+	 * Signal parts count only for an analysed file; a partly tagged file or partial text layer adds nothing.
 	 *
 	 * @param array<string, mixed> $document                  Document row.
 	 * @param bool                 $posted_on_or_after_cutoff Whether the posted date is on or after the cut-off.
@@ -376,7 +366,7 @@ final class Classifier {
 	}
 
 	/**
-	 * The text of a condition (section 8.3).
+	 * The text of a condition.
 	 *
 	 * @param string $id Condition ID, B1 to B4 or A1 to A4.
 	 * @return string
@@ -430,7 +420,7 @@ final class Classifier {
 	}
 
 	/**
-	 * The sentence of a hint (section 8.4). Plain text: the page title in it is escaped at output.
+	 * The sentence of a hint. Plain text: the page title in it is escaped at output.
 	 *
 	 * @param array<string, string> $hint Hint from classify().
 	 * @return string
@@ -577,7 +567,7 @@ final class Classifier {
 	}
 
 	/**
-	 * The hints of section 8.4, in the order the blueprint lists them.
+	 * The hints, in a fixed order.
 	 *
 	 * @param array<string, mixed>               $document   Document row.
 	 * @param array<int, array<string, mixed>>   $links      Usage rows that are links.
@@ -618,8 +608,7 @@ final class Classifier {
 	}
 
 	/**
-	 * The posted date and where it comes from (Document_Query::posted(), the date the list shows),
-	 * with an invalid stored value read as no date.
+	 * The posted date and its source, as the list shows it; an invalid stored value reads as no date.
 	 *
 	 * @param array<string, mixed> $document Document row.
 	 * @return array{gmt: string, source: string} source 'override', 'upload' or 'first_seen'.
@@ -638,8 +627,7 @@ final class Classifier {
 	}
 
 	/**
-	 * The usage rows that are links. Being an attachment's parent (context attached) is a relation,
-	 * not a link, as for usage_active (Phase 3).
+	 * The usage rows that are links. Being an attachment's parent is a relation, not a link.
 	 *
 	 * @param array<int, mixed> $usage_rows Usage rows.
 	 * @return array<int, array<string, mixed>>

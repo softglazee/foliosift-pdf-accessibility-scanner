@@ -12,10 +12,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Creates and upgrades the three tables of blueprint section 10.2 through dbDelta.
+ * Creates and upgrades the plugin's three tables through dbDelta.
  *
- * Network activation installs nothing by itself: each site installs on its first admin
- * request (admin_init), and sites created later install on wp_initialize_site.
+ * Network activation installs nothing by itself: each site installs on its first admin request,
+ * and sites created later on wp_initialize_site.
  */
 final class Installer {
 
@@ -42,9 +42,9 @@ final class Installer {
 	}
 
 	/**
-	 * Adds a deleted site's three tables to the list core drops in wp_uninitialize_site(), so
-	 * deleting a site leaves no table of the plugin behind (blueprint section 13). Core drops each
-	 * name with DROP TABLE IF EXISTS, so a site that never had the tables is not a problem.
+	 * Adds a deleted site's tables to the list core drops in wp_uninitialize_site().
+	 *
+	 * Core uses DROP TABLE IF EXISTS, so a site that never had the tables is not a problem.
 	 *
 	 * @param string[] $tables  Tables core drops.
 	 * @param int      $site_id ID of the site being deleted.
@@ -69,12 +69,9 @@ final class Installer {
 	/**
 	 * Whether the current site keeps the plugin's tables, so a hook may write there.
 	 *
-	 * On a single site the running plugin is active there, so a missing or older schema is
-	 * installed. On a multisite network, a site of a network-activated install may get a save or
-	 * an upload before its first admin request, so its tables are installed then. Otherwise a site
-	 * without them is left alone: while a network creates a site, its default content is saved
-	 * inside another site's request, and a plugin active on that other site only must not install
-	 * anything on the new one.
+	 * Installs missing tables on a single site or a network-activated install. Other sites are left
+	 * alone: a new site's default content is saved during another site's request, where a plugin
+	 * active only on that site must not install anything.
 	 *
 	 * @return bool
 	 */

@@ -1,7 +1,6 @@
 <?php
 /**
- * Rule profiles, their cut-off dates, the quoted rule text and the staff questions
- * (blueprint sections 2, 8.1 and 8.2).
+ * Rule profiles, their cut-off dates, the quoted rule text and the staff questions.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -13,17 +12,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The rule profiles shipped in 1.0.0 and the legal text they quote.
+ * The rule profiles and the regulation text they quote.
  *
- * The rule text is quoted verbatim from the eCFR, with the regulation's own punctuation (the
- * 28 CFR 35.104 definition ends in an em dash, the sections are cited with section signs and the
- * definition of conventional electronic documents uses curly quotation marks), which is why this
- * is the one file the punctuation check skips. The quotes equal blueprint sections 2.1
- * to 2.3 byte for byte (ProfilesTest) and were re-checked against the eCFR in Phase 5a. They are
- * information, never advice: every place that shows them also shows not_legal_advice_label().
- *
- * There is no profile for the EU Web Accessibility Directive in 1.0.0 (blueprint O7).
- *
+ * The rule text is quoted verbatim from the eCFR, with the regulation's own punctuation. It is
+ * information, never advice: every place that shows it also shows not_legal_advice_label().
  * Nothing here reads WordPress state: the site's time zone and the custom date are passed in.
  */
 final class Rule_Profiles {
@@ -113,10 +105,8 @@ final class Rule_Profiles {
 	}
 
 	/**
-	 * The label of a profile in Settings (blueprint section 8.1).
-	 *
-	 * The two Title II labels spell the law out, because the screens that show them may not
-	 * mention it before.
+	 * The label of a profile in Settings. The Title II labels name the law in full, as the screens
+	 * that show them may not mention it before.
 	 *
 	 * @param mixed $key Profile key.
 	 * @return string '' for a key that is not shipped.
@@ -155,7 +145,7 @@ final class Rule_Profiles {
 	}
 
 	/**
-	 * The archive cut-off: for every Title II profile the same date as the cut-off (section 8.1).
+	 * The archive cut-off: for every Title II profile the same date as the cut-off.
 	 *
 	 * @param mixed $key           Profile key.
 	 * @param mixed $custom_cutoff The custom_cutoff setting.
@@ -178,9 +168,8 @@ final class Rule_Profiles {
 	/**
 	 * The moment a cut-off date begins: 00:00 on that date in the site's time zone, in UTC.
 	 *
-	 * "Before the cut-off" means strictly before this moment (section 8.1). Stored dates are UTC,
-	 * so the comparison is made in UTC; in a time zone east of UTC the moment falls on the day
-	 * before. On a date whose midnight a daylight-saving change skips, the day begins at the first
+	 * "Before the cut-off" means strictly before this moment; stored dates are UTC, so the
+	 * comparison is made in UTC. If daylight saving skips midnight, the day begins at the first
 	 * time that exists.
 	 *
 	 * @param mixed         $date     Y-m-d.
@@ -251,11 +240,8 @@ final class Rule_Profiles {
 	}
 
 	/**
-	 * The quoted rule text, in the order of blueprint sections 2.1 to 2.3.
-	 *
-	 * Each block: its citation, its eCFR page, the section label shown before the first paragraph
-	 * ('' when there is none) and its paragraphs. The ellipses in the 35.200(b) block mark the
-	 * parts of the sentences that are not quoted.
+	 * The blocks of quoted rule text, in order: citation, eCFR page, the section label shown
+	 * before the first paragraph ('' when none) and paragraphs. Ellipses mark text not quoted.
 	 *
 	 * @return array<string, array{citation: string, url: string, section_label: string, paragraphs: string[], amended_by?: string}>
 	 */
@@ -334,7 +320,7 @@ final class Rule_Profiles {
 	}
 
 	/**
-	 * The label above every block of quoted rule text and every exception checklist (section 2.5).
+	 * The label above every block of quoted rule text and every exception checklist.
 	 *
 	 * @return string
 	 */
@@ -343,7 +329,7 @@ final class Rule_Profiles {
 	}
 
 	/**
-	 * The help text of the Settings rule-profile field (section 2.5).
+	 * The help text of the Settings rule-profile field.
 	 *
 	 * @return string
 	 */
@@ -352,8 +338,8 @@ final class Rule_Profiles {
 	}
 
 	/**
-	 * The ADA.gov guidance on edited documents (section 2.3), presented as guidance from that site,
-	 * never as regulation text and never inside a quote block.
+	 * The ADA.gov guidance on edited documents, shown as guidance from that site, never as
+	 * regulation text and never inside a quote block.
 	 *
 	 * @return array{label: string, text: string, url: string}
 	 */
@@ -366,7 +352,7 @@ final class Rule_Profiles {
 	}
 
 	/**
-	 * The staff questions, verbatim from section 8.2. Q5 holds a %s for the cut-off date.
+	 * The staff questions. Q5 holds a %s for the cut-off date.
 	 *
 	 * @return array<string, string> Keyed q1_us, q2, q3, q4, q5.
 	 */

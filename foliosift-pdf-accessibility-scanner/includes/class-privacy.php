@@ -12,11 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Adds Foliosift's paragraph to Settings > Privacy > Policy Guide (blueprint section 17).
- *
- * What the plugin stores: facts read from the PDF files on this site, the URLs and post IDs where
- * they are used, staff answers, decisions and notes, and the user IDs of the staff who made
- * changes. No visitor data, no IP addresses, and nothing is sent anywhere.
+ * Adds Foliosift's paragraph to Settings > Privacy > Policy Guide.
  */
 final class Privacy {
 

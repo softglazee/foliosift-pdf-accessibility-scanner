@@ -14,10 +14,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * GET reads the cached network report's summary; POST runs one batch of ten sites (refresh, set
- * up or queue a scan). Registered only on a network where the plugin is network-activated, and
- * both methods need manage_network_options. With cookie authentication a request without a valid
- * X-WP-Nonce counts as logged out, so it fails the same check.
+ * GET reads the cached network report's summary; POST runs one batch of ten sites.
+ *
+ * Registered only when network-activated; both methods need manage_network_options.
  */
 final class Network_Controller {
 

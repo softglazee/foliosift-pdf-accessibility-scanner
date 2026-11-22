@@ -1,6 +1,6 @@
 <?php
 /**
- * Discovery of linked PDFs and their usage (blueprint sections 7.1, 7.5 and 7.6).
+ * Discovery of linked PDFs and their usage.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -15,20 +15,14 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Finds where PDFs are linked on the current site and records one usage row per document,
  * object and context.
  *
- * Sources (section 7.1): the content of the post types in scan_post_types with the statuses
- * publish, private, future, draft and pending; the parent of each PDF attachment; nav menu
- * custom links and block widgets (scan_menus_widgets); custom fields (scan_custom_fields, off
- * by default). Revisions, autosaves and trashed posts are never read. Each unit of the scan
- * runner reads one page of one source after a cursor and returns the new cursor; saves, status
- * changes, trash, deletion, menu and widget changes update the rows at once (section 7.6).
- *
- * Only the current site's rows are read, and nothing is requested from any server: other
- * websites' PDFs are listed, never downloaded.
+ * Reads post content, attachment parents, menu custom links, block widgets and, when enabled,
+ * custom fields, one page per runner unit; hooks keep the rows current between scans. Other
+ * websites' PDFs are listed, never requested.
  */
 final class Link_Discovery {
 
 	/**
-	 * Posts per query (blueprint section 6.2).
+	 * Posts per query.
 	 */
 	const POSTS_PER_UNIT = 50;
 
@@ -53,13 +47,12 @@ final class Link_Discovery {
 	const STALE_PER_UNIT = 500;
 
 	/**
-	 * Post statuses whose content is read (section 7.1).
+	 * Post statuses whose content is read.
 	 */
 	const STATUSES = array( 'publish', 'private', 'future', 'draft', 'pending' );
 
 	/**
-	 * Post types never read as content: attachments (their parent is a source of its own), menu
-	 * items (their own hook and pass) and revisions.
+	 * Post types never read as content: attachments, menu items and revisions have their own paths.
 	 */
 	const NOT_CONTENT = array( 'attachment', 'nav_menu_item', 'revision' );
 
@@ -115,8 +108,8 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * Hooks the incremental updates. They run on every request type, because content is saved
-	 * through wp-admin, the REST API, WP-CLI and cron (scheduled posts).
+	 * Hooks the incremental updates on every request type: content is also saved through the REST
+	 * API, WP-CLI and cron.
 	 *
 	 * @return void
 	 */
@@ -127,8 +120,8 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * The document row of a mapped link: the attachment's own media row (created when the PDF
-	 * attachment has none yet), or the row of the normalised URL for the other kinds.
+	 * The document row of a mapped link: the attachment's media row (created if missing), or the
+	 * row of the normalised URL.
 	 *
 	 * @param array<string, mixed>|null $entry From Url_Mapper::map() or map_attachment().
 	 * @return int|false Document ID.
@@ -160,8 +153,8 @@ final class Link_Discovery {
 	/**
 	 * One unit of the content pass: up to 50 posts after the cursor.
 	 *
-	 * The posts are read by ID range in one prepared query (WP_Query has no "ID greater than",
-	 * and an offset would skip or repeat posts saved during the scan) and put in the object cache.
+	 * Reads by ID range in one prepared query: WP_Query has no "ID greater than", and an offset
+	 * would skip or repeat posts saved during the scan.
 	 *
 	 * @param int    $cursor Last post ID handled; 0 to start.
 	 * @param string $now    MySQL datetime, UTC, written as last_seen_gmt.
@@ -237,8 +230,7 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * One unit of the menu pass: up to 50 nav menu items after the cursor. Only custom links
-	 * store an address in _menu_item_url.
+	 * One unit of the menu pass: up to 50 nav menu items after the cursor (custom links only).
 	 *
 	 * @param int    $cursor Last menu item ID handled; 0 to start.
 	 * @param string $now    MySQL datetime, UTC.
@@ -276,9 +268,8 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * The widget pass, in one unit: every block widget. A widget placed in a sidebar is
-	 * `publish`; one among the inactive widgets is `inactive`. Rows of widgets that no longer
-	 * exist are removed.
+	 * The widget pass, in one unit: every block widget, `publish` in a sidebar and `inactive`
+	 * otherwise. Rows of widgets that no longer exist are removed.
 	 *
 	 * @param string $now MySQL datetime, UTC.
 	 * @return array{cursor: int, items: int, links: int, done: bool}
@@ -313,9 +304,8 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * One unit of the custom-field pass (scan_custom_fields only): up to 50 rows whose value
-	 * contains ".pdf", after the meta_id cursor. Core's own keys (_wp_*, _menu_item_*) hold file
-	 * paths and menu data, not links, and are skipped.
+	 * One unit of the custom-field pass: up to 50 rows containing ".pdf" after the meta_id cursor.
+	 * Core's own keys hold paths and menu data, not links, and are skipped.
 	 *
 	 * @param int    $cursor Last meta_id handled; 0 to start.
 	 * @param string $now    MySQL datetime, UTC.
@@ -363,9 +353,8 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * One unit of the `archive` step: the posts that link PDFs, after the cursor, placed in or out
-	 * of the archive area again from their current address (blueprint section 15: a change of
-	 * archive_prefixes applies to the links already recorded). Reads no content and no file.
+	 * One unit of the `archive` step: re-flags the rows of posts after the cursor as in or out of
+	 * the archive area, so a changed archive_prefixes setting applies to recorded links.
 	 *
 	 * @param int $cursor Last post ID handled; 0 to start.
 	 * @return array{cursor: int, items: int, links: int, done: bool}
@@ -390,8 +379,8 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * One unit of `finishing`: deletes up to 500 usage rows last seen before the full scan
-	 * started, and recomputes their documents.
+	 * One unit of `finishing`: deletes up to $limit usage rows last seen before the scan started
+	 * and recomputes their documents.
 	 *
 	 * @param string $before The run's started_gmt.
 	 * @param int    $limit  Most rows.
@@ -409,8 +398,7 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * Every pass to its end without a time budget, then the stale rows, for tests and WP-CLI.
-	 * The scan runner calls the passes itself, one unit per call.
+	 * Runs every pass to its end, then removes stale rows; for tests and WP-CLI.
 	 *
 	 * @param string|null $now MySQL datetime, UTC; the current time when null.
 	 * @return array{items: int, links: int, stale: int}
@@ -446,8 +434,7 @@ final class Link_Discovery {
 
 	/**
 	 * Callback of wp_after_insert_post: records the links of a saved post, or removes its rows
-	 * when its status is no longer one that is read (trash, auto-draft, inherit). Revisions,
-	 * autosaves, attachments and menu items are left to their own paths.
+	 * when its status is no longer read.
 	 *
 	 * @param int           $post_id Post ID.
 	 * @param \WP_Post|null $post    Post object.
@@ -505,9 +492,8 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * Callback of deleted_post: removes the rows of the deleted post or menu item; for a deleted
-	 * PDF attachment, its own "attached to" row. Links to a deleted attachment stay listed: the
-	 * pages still link it, and the next scan marks its file missing.
+	 * Callback of deleted_post: removes the rows of the deleted post or menu item. Links to a
+	 * deleted attachment stay listed; the next scan marks its file missing.
 	 *
 	 * @param int           $post_id Post ID.
 	 * @param \WP_Post|null $post    The deleted post.
@@ -577,8 +563,7 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * Whether the current site keeps Foliosift's tables, so a save there may be recorded
-	 * (Installer::ready(), the rule the upload hook follows too).
+	 * Whether the current site has Foliosift's tables, so a save there may be recorded.
 	 *
 	 * @return bool
 	 */
@@ -587,8 +572,8 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * Whether a page address is inside the archive area: its path, or its path below the home
-	 * path, starts with one of the archive_prefixes (compared without case).
+	 * Whether a page address is inside the archive area (its path starts with an archive prefix,
+	 * case-insensitive).
 	 *
 	 * @param string $url Page URL.
 	 * @return bool
@@ -618,9 +603,8 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * Updates one post's rows: its content (and custom fields, when they are searched) when its
-	 * type is searched and its status is read; nothing but the rows' status otherwise; all rows
-	 * removed when the status is not one that is read.
+	 * Updates one post's rows: re-reads its links when its type is searched and its status is
+	 * read, and removes them when the status is not read.
 	 *
 	 * @param \WP_Post $post Post.
 	 * @return void
@@ -681,8 +665,7 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * Keeps a PDF attachment's "attached to" row on its current parent, or removes it when the
-	 * attachment has no parent that is read.
+	 * Keeps a PDF attachment's "attached to" row on its current parent, or removes it.
 	 *
 	 * @param int    $attachment_id Attachment ID.
 	 * @param string $now           MySQL datetime, UTC.
@@ -744,9 +727,8 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * Records a link to a file inside uploads that is not an attachment: queued for analysis
-	 * when the file is there, `missing` or `not_pdf` when it is not. A known row whose file
-	 * changed (or came back) is queued again, as Media_Discovery does for attachments.
+	 * Records a link to a non-attachment file inside uploads: queued when the file is there and
+	 * changed, `missing` or `not_pdf` otherwise.
 	 *
 	 * @param array<string, mixed> $entry From Url_Mapper::map().
 	 * @return int|false Document ID.
@@ -811,8 +793,7 @@ final class Link_Discovery {
 	}
 
 	/**
-	 * Records a link that is never read: `outside_uploads` or `external`. The row's status is
-	 * its kind; the URL is stored, nothing is requested.
+	 * Records a link that is never read (`outside_uploads` or `external`); nothing is requested.
 	 *
 	 * @param array<string, mixed> $entry From Url_Mapper::map().
 	 * @return int|false Document ID.
@@ -836,7 +817,7 @@ final class Link_Discovery {
 			return (int) $existing['id'];
 		}
 
-		// The same address now leads somewhere that is not read (for example a link turned into a symbolic link out of uploads).
+		// The same address now leads somewhere that is not read (e.g. a symbolic link out of uploads).
 		return $this->repository->upsert(
 			array(
 				'url_hash'      => $entry['url_hash'],
@@ -892,8 +873,7 @@ final class Link_Discovery {
 		/**
 		 * Filters the post types whose content is searched for links to PDF files.
 		 *
-		 * Inert in 1.0: the plugin adds no callback. A name the filter adds is kept only when it
-		 * is a registered post type; attachments, menu items and revisions are never searched.
+		 * Only registered post types are kept; attachments, menu items and revisions are never searched.
 		 *
 		 * @param string[] $types Post type names from the "Content types to search" setting.
 		 */

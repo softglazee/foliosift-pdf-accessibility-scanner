@@ -12,12 +12,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The one place where a stored relative path becomes a file path (blueprint D9, section 7.4).
+ * The one place where a stored relative path becomes a readable file path.
  *
- * A file is readable only when realpath() puts it inside the resolved uploads folder, its real
- * name ends in .pdf and it is a regular file. realpath() resolves symbolic links and `..`, so a
- * link or a stored path that leads out of uploads is refused before anything opens it. Paths
- * come only from attachment metadata, never from a request.
+ * Symbolic links and `..` are resolved by realpath(), so only a regular .pdf file inside the
+ * uploads folder passes. Paths come only from attachment metadata, never from a request.
  */
 final class Upload_Path {
 

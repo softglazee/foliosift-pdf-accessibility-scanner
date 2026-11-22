@@ -1,6 +1,6 @@
 <?php
 /**
- * The accessibility signals of blueprint section 5.3, read from a parsed document.
+ * Accessibility signals read from a parsed document.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -19,11 +19,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Turns a parsed document into column values, and holds the rules that decide them.
+ * Turns a parsed document into column values.
  *
- * Everything read from a PDF is untrusted: strings are stripped of invalid UTF-8, run through
- * sanitize_text_field(), cut with mb_substr() to their column and escaped later, at output.
- * Nothing read here is ever used as a path, an SQL identifier or a URL.
+ * PDF content is untrusted: strings are cleaned of invalid UTF-8, sanitized, cut to their column
+ * and escaped at output. Nothing read here is used as a path, an SQL identifier or a URL.
  */
 final class Signals {
 
@@ -38,7 +37,7 @@ final class Signals {
 	const FULL_SHARE = 0.8;
 
 	/**
-	 * A BCP 47-like language tag (section 5.3).
+	 * A BCP 47-like language tag.
 	 */
 	const LANG_PATTERN = '/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/';
 
@@ -58,7 +57,7 @@ final class Signals {
 	const PRODUCER_MAX = 191;
 
 	/**
-	 * Earliest and latest year a PDF date may have; anything else is treated as invalid.
+	 * Earliest year a PDF date may have; anything outside the range is invalid.
 	 */
 	const YEAR_MIN = 1900;
 
@@ -153,7 +152,7 @@ final class Signals {
 		$columns['pdf_created_gmt']  = null !== $created ? $created : self::date_gmt( self::detail( $details, 'xmp:createdate' ) );
 		$columns['pdf_modified_gmt'] = null !== $modified ? $modified : self::date_gmt( self::detail( $details, 'xmp:modifydate' ) );
 
-		// getPages() follows /Kids with cycle detection (smalot 2.13.1); a damaged page tree throws.
+		// getPages() follows /Kids with cycle detection; a damaged page tree throws.
 		try {
 			$pages = $document->getPages();
 		} catch ( \Throwable $e ) {
@@ -184,8 +183,7 @@ final class Signals {
 	}
 
 	/**
-	 * Non-space characters on each of the first $sample pages. Each page is read in its own
-	 * try/catch, so one page the parser cannot read does not stop the others.
+	 * Non-space characters on each of the first $sample pages; one unreadable page does not stop the rest.
 	 *
 	 * @param array $pages  Page objects (anything with getText()).
 	 * @param int   $sample How many pages to read.
@@ -201,8 +199,8 @@ final class Signals {
 					$count = self::count_characters( $page->getText() );
 				} catch ( \Throwable $e ) {
 					$error = true;
-					// Page::getText() empties this stack only when it returns; a stale stack would make later pages skip objects.
-					PDFObject::$recursionStack = array(); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- the bundled parser's own public static property.
+					// Page::getText() resets this stack only when it returns; a stale stack makes later pages skip objects.
+					PDFObject::$recursionStack = array(); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- the parser's own public static property.
 				}
 			}
 			$counts[] = $count;
@@ -216,8 +214,7 @@ final class Signals {
 	}
 
 	/**
-	 * Text layer from the per-page counts: `full` when at least 80 % of the sampled pages have 50
-	 * or more characters, `none` when no sampled page has any character, `partial` otherwise.
+	 * Text layer: `full` when 80 % of sampled pages have 50+ characters, `none` when none has any, else `partial`.
 	 *
 	 * @param int[] $counts Characters per sampled page.
 	 * @return string|null Null when no page was sampled.
@@ -239,8 +236,7 @@ final class Signals {
 	}
 
 	/**
-	 * Tagged summary: 1 with both the structure tree and the Marked flag, 2 (partly) with one of
-	 * them, 0 with neither.
+	 * Tagged summary: 1 with both the structure tree and the Marked flag, 2 with one of them, 0 with neither.
 	 *
 	 * @param bool $has_struct_tree Catalog has /StructTreeRoot.
 	 * @param bool $is_marked       /MarkInfo /Marked is true.
@@ -265,8 +261,7 @@ final class Signals {
 	}
 
 	/**
-	 * A string from a PDF, made safe to store: invalid UTF-8 removed, sanitize_text_field(),
-	 * cut to $max characters. Empty becomes NULL.
+	 * A PDF string made safe to store: valid UTF-8, sanitized, cut to $max characters; empty is NULL.
 	 *
 	 * @param mixed $value Raw value.
 	 * @param int   $max   Longest kept, in characters.
@@ -285,8 +280,7 @@ final class Signals {
 	}
 
 	/**
-	 * Document language: trimmed, at most 35 characters, a BCP 47-like tag. A rejected value is
-	 * stored as NULL and its reason is returned as a note code.
+	 * Document language as a BCP 47-like tag of at most 35 characters; a rejected value is NULL.
 	 *
 	 * @param mixed $value Raw /Lang value.
 	 * @return array{0: string|null, 1: string|null} The tag and the note code.
@@ -310,9 +304,9 @@ final class Signals {
 	}
 
 	/**
-	 * A PDF date (`D:YYYYMMDDHHmmSSOHH'mm'`) or an ISO 8601 date (as smalot formats Info dates
-	 * and as XMP stores them) in UTC, MySQL format. Invalid dates, and years outside 1900-2199,
-	 * become NULL.
+	 * A PDF date (`D:YYYYMMDDHHmmSSOHH'mm'`) or ISO 8601 date as UTC in MySQL format.
+	 *
+	 * Invalid dates and years outside 1900-2199 become NULL.
 	 *
 	 * @param mixed $value Raw date.
 	 * @return string|null
@@ -369,8 +363,7 @@ final class Signals {
 	}
 
 	/**
-	 * Non-space characters in a text, after invalid UTF-8 is removed. Control and format
-	 * characters do not count.
+	 * Non-space characters in a text, control and format characters excluded.
 	 *
 	 * @param mixed $text Text from the parser.
 	 * @return int
@@ -433,8 +426,7 @@ final class Signals {
 	}
 
 	/**
-	 * Whether the document has image objects: by type, or among the sampled pages' XObjects
-	 * (/Type is optional on an image XObject).
+	 * Whether the document has image objects, by type or among the sampled pages' XObjects.
 	 *
 	 * @param \SoftGlaze\PdfTriage\Vendor\Smalot\PdfParser\Document $document Parsed document.
 	 * @param array                                                 $pages    Sampled pages.

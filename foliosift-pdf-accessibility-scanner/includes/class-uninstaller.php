@@ -12,20 +12,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Removes the plugin's scheduled events everywhere and, only where a site asked for it, its data
- * (blueprint section 16).
+ * Clears the plugin's cron events on every site; deletes its data only where the site's
+ * "Delete all Foliosift data" setting is on.
  *
- * WordPress loads uninstall.php without the plugin, so this class uses nothing else of it: the
- * names below repeat those of Installer, Queue_Runner, Settings, Scan_Status, Documents_Screen and
- * Network_Report (UninstallTest checks that they match).
- *
- * On every site: the three cron hooks are cleared with wp_unschedule_hook(), whatever the setting,
- * so no event is left for a callback that no longer exists. Only on a site whose "Delete all
- * Foliosift data" setting is on: the three tables are dropped and every option and transient named
- * softglaze_pdft_ is deleted. The Screen Options a user saved on the Documents tab are stored once
- * per user for the whole installation, so they are deleted when no site keeps its data. On a
- * multisite network the network report's cache is always deleted. Attachments, files, post meta
- * and the data of other plugins are never touched.
+ * WordPress loads uninstall.php without the plugin, so the names below repeat those of the other
+ * classes. User meta is shared by all sites, so it goes only when no site keeps its data; the
+ * network report's cache always goes. Attachments, files and post meta are never touched.
  */
 final class Uninstaller {
 
@@ -145,8 +137,7 @@ final class Uninstaller {
 	}
 
 	/**
-	 * The current site: always clears the cron hooks; deletes the data only when the site's own
-	 * setting asks for it.
+	 * The current site: always clears the cron hooks; deletes the data only when its setting is on.
 	 *
 	 * @return bool Whether the data was deleted.
 	 */
@@ -174,7 +165,7 @@ final class Uninstaller {
 		global $wpdb;
 
 		foreach ( self::TABLES as $table ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- the plugin's own tables, removed on uninstall because the site asked for it.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- the plugin's own tables, removed because the site asked for it.
 			$wpdb->query( $wpdb->prepare( 'DROP TABLE IF EXISTS %i', $wpdb->prefix . self::PREFIX . $table ) );
 		}
 	}
@@ -187,7 +178,7 @@ final class Uninstaller {
 	private static function delete_options() {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- lists the plugin's own option names once, on uninstall; each is then deleted through the options API.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- lists the plugin's own option names once; each is deleted through the options API.
 		$names = $wpdb->get_col(
 			$wpdb->prepare(
 				'SELECT option_name FROM %i WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s',
@@ -237,7 +228,7 @@ final class Uninstaller {
 	private static function delete_user_meta() {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- lists the plugin's own user meta keys once, on uninstall; each is then deleted through the metadata API.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- lists the plugin's own user meta keys once; each is deleted through the metadata API.
 		$keys = $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT meta_key FROM %i WHERE meta_key LIKE %s', $wpdb->usermeta, $wpdb->esc_like( self::PREFIX ) . '%' ) );
 
 		foreach ( array_unique( array_merge( self::USER_META, array_map( 'strval', (array) $keys ) ) ) as $key ) {

@@ -21,12 +21,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Streams the documents of a list view as CSV (blueprint section 12): to the browser from the
- * Export tab, through admin-post.php, and to STDOUT from `wp softglaze-pdft export`.
- *
- * The rows go out in document ID order, 500 per query, each through fputcsv() with all five
- * arguments; every cell that a spreadsheet could read as a formula starts with an apostrophe.
- * Nothing is written to a file on the server.
+ * Streams the documents of a list view as CSV: to the browser from the Export tab, and to
+ * STDOUT from `wp softglaze-pdft export`. Nothing is written to a file on the server.
  */
 final class Csv_Exporter {
 
@@ -56,14 +52,13 @@ final class Csv_Exporter {
 	const GUARDED = array( '=', '+', '-', '@', "\t", "\r" );
 
 	/**
-	 * The value the Export form always sends with the column boxes, so a form whose boxes are all
-	 * cleared is told apart from a link that names no column (every column).
+	 * Sent by the Export form with the column boxes, so a form with every box cleared differs from
+	 * a link that names no column (every column).
 	 */
 	const NO_COLUMN = 'none';
 
 	/**
-	 * Every column, in file order (blueprint section 12; `producer` after `pdf_version`, as the
-	 * test plan's F23 row expects it exported).
+	 * Every column, in file order.
 	 */
 	const COLUMNS = array( 'document_id', 'file_name', 'url', 'source', 'attachment_id', 'file_size_bytes', 'page_count', 'pdf_version', 'producer', 'tagged', 'title', 'display_doc_title', 'language', 'text_layer', 'likely_scanned', 'has_form_fields', 'encrypted', 'pdfua_claimed', 'posted_date', 'posted_date_source', 'pdf_created', 'pdf_modified', 'changed_after_cutoff', 'used_on_published_pages', 'used_on_total', 'first_page_url', 'page_urls', 'in_archive_area_only', 'rule_profile', 'cutoff_date', 'suggestion', 'suggestion_basis', 'suggestion_reasons', 'priority_score', 'priority_band', 'decision', 'decision_basis', 'status', 'assignee_login', 'last_note', 'last_updated_gmt', 'scan_status', 'scan_error', 'scanned_gmt' );
 
@@ -188,9 +183,8 @@ final class Csv_Exporter {
 	}
 
 	/**
-	 * Checks the request and works out the export: a valid nonce, the plugin capability, then
-	 * the list filters, the columns and the byte order mark, each read by key and allow-listed.
-	 * A failed check stops in wp_die() and sends nothing. Read only: nothing is changed.
+	 * Checks the request (nonce, then capability) and reads the filters, columns and byte order
+	 * mark by key, allow-listed. A failed check stops in wp_die(). Read only.
 	 *
 	 * @return array{ids: int[], columns: string[], bom: bool, filename: string}|string The
 	 *         export, or the Export tab's address when every column box was cleared.
@@ -316,8 +310,7 @@ final class Csv_Exporter {
 
 	/**
 	 * Writes one CSV row, every cell through the formula guard. All five arguments are passed:
-	 * PHP 8.4 deprecates leaving out the escape character, and an empty one (PHP 7.4 and later)
-	 * gives RFC 4180 quoting. The network report's CSV writes its rows through here too.
+	 * PHP 8.4 deprecates omitting the escape character, and an empty one gives RFC 4180 quoting.
 	 *
 	 * @param resource $out   Stream.
 	 * @param array    $cells Cell values.
@@ -393,7 +386,7 @@ final class Csv_Exporter {
 	}
 
 	/**
-	 * The latest note of each document of one chunk (F7: "the export shows the last note").
+	 * The latest note of each document of one chunk.
 	 *
 	 * @param int[] $ids Document IDs.
 	 * @return array<int, string>
@@ -466,7 +459,7 @@ final class Csv_Exporter {
 		}
 		$pages = self::page_urls( $links );
 
-		// B4 of the classifier: changed on or after the cut-off (not met), not changed (met), or not known.
+		// Classifier condition B4: changed on or after the cut-off (not met), not changed (met), or unknown.
 		$changed = '';
 		if ( '' !== $context['cutoff'] ) {
 			$result  = $context['classifier']->classify( $row, $usage, $context['profile'], $context['custom'] );

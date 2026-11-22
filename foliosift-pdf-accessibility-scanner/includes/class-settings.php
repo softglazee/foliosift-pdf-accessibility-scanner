@@ -1,6 +1,6 @@
 <?php
 /**
- * The plugin's settings option (blueprint section 15).
+ * The plugin's settings option.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -14,9 +14,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Registers softglaze_pdft_settings, supplies its defaults and validates every key.
  *
- * Every setting is a value (a date, a path, a host name, a number, a boolean or a key from an
- * allow-list); there is no free-form code field. Keys missing from the stored array take their
- * default, so a new key never changes what an existing site does.
+ * Every setting is a value, never code. A key missing from the stored array takes its default,
+ * so a new key never changes what an existing site does.
  */
 final class Settings {
 
@@ -31,7 +30,7 @@ final class Settings {
 	const GROUP = 'softglaze_pdft';
 
 	/**
-	 * Allowed rule profiles: "Not set" and the profiles shipped in 1.0.0 (no EU profile, blueprint O7).
+	 * Allowed rule profiles, "Not set" included.
 	 */
 	const RULE_PROFILES = array( '', 'us_title2_large', 'us_title2_small', 'custom' );
 
@@ -113,9 +112,8 @@ final class Settings {
 	}
 
 	/**
-	 * What a saved change starts, wherever it was saved (Settings tab, WP-CLI, code): a new rule
-	 * profile, custom cut-off or archive area works the suggestions out again in the background
-	 * (blueprint section 15), and weekly_rescan schedules or clears the weekly scan.
+	 * Reacts to a saved change from any source: a new rule profile, cut-off or archive area
+	 * recomputes the suggestions; weekly_rescan schedules or clears the weekly scan.
 	 *
 	 * @param mixed $old_value Previous value.
 	 * @param mixed $value     Saved value.
@@ -136,10 +134,7 @@ final class Settings {
 	}
 
 	/**
-	 * Registers the option with its sanitize callback.
-	 *
-	 * On init rather than admin_init, so update_option() from WP-CLI, cron or REST code is
-	 * validated too.
+	 * Registers the option with its sanitize callback, on init so WP-CLI, cron and REST writes are validated too.
 	 *
 	 * @return void
 	 */
@@ -156,10 +151,7 @@ final class Settings {
 	}
 
 	/**
-	 * Every key with its default value.
-	 *
-	 * The default post-type list is built from the post types registered when it is read, so it
-	 * needs init to have run.
+	 * Every key with its default value. Needs init to have run (the post-type list).
 	 *
 	 * @return array<string, mixed>
 	 */
@@ -213,11 +205,8 @@ final class Settings {
 	/**
 	 * The sanitize callback: validates each submitted key and keeps every other stored value.
 	 *
-	 * A form that shows only some sections sends only those keys, so a key that is not in the
-	 * input keeps its stored value. An invalid scalar keeps its previous value; invalid list
-	 * entries are left out. Each problem adds a settings error that the Settings tab shows.
-	 * Running the callback on its own output returns the same array (add_option() runs it a
-	 * second time on the first save).
+	 * Invalid scalars keep their previous value and invalid list entries are dropped, each with a
+	 * settings error. Idempotent, as add_option() runs it twice on the first save.
 	 *
 	 * @param mixed $input Submitted value.
 	 * @return array<string, mixed>
@@ -341,7 +330,7 @@ final class Settings {
 	}
 
 	/**
-	 * URL paths that start with one slash and carry no query or fragment; at most 20, no duplicates.
+	 * URL paths starting with one slash, without query or fragment; at most 20, no duplicates.
 	 *
 	 * @param string $key   Setting key.
 	 * @param mixed  $value Submitted list, or text with one entry per line.

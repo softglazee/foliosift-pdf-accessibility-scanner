@@ -1,29 +1,17 @@
 /**
- * Foliosift admin screens. Two parts, each doing nothing on a page without its elements.
+ * Foliosift admin screens. Each part does nothing on a page without its elements, and every
+ * form still works without this file.
  *
- * 1. Overview tab: runs the scan from this window, one request at a time.
+ * 1. Overview: sends the scan actions and one batch ("tick") at a time to softglaze-pdft/v1/scan,
+ *    3 seconds after the previous answer, so a slow batch never piles up requests. It stops when
+ *    the scan is idle or paused, while the tab is hidden, and after three failures in a row.
+ * 2. Detail view and bulk "Set decision": shows the basis choice only for "Probably exempt" and
+ *    makes "Record this suggestion as our decision" fill the form in place. Nothing is saved.
+ * 3. Network report: runs Refresh, Set up and Queue through softglaze-pdft/v1/network, ten sites
+ *    per request, one request at a time.
  *
- * The page works without this file: Start, Pause and Resume are admin-post forms and the
- * background batches run through WP-Cron. When this file runs, it sends the same actions to
- * the REST route softglaze-pdft/v1/scan instead, and while a scan is running it asks the server
- * for one batch ("tick") at a time. The next request is sent 3 seconds after the previous
- * answer arrives, never on a fixed timer, so a slow batch can never pile up requests on a
- * shared host. It stops when the scan is idle or paused, while the tab is hidden, and after
- * three failed requests in a row.
- *
- * Data comes from window.softglazePdftScan (printed with wp_add_inline_script()); every
- * sentence shown here is translated on the server.
- *
- * 2. Detail view and bulk "Set decision" form: shows the basis choice only for "Probably exempt",
- * and turns the "Record this suggestion as our decision" link (which works without this file by
- * reloading the page with the form filled in) into a button that fills the form in place. Neither
- * saves anything: the person still selects Save.
- *
- * 3. Network report (Network Admin > Sites > PDF Accessibility report): the Refresh, Set up and
- * Queue forms run their task through the REST route softglaze-pdft/v1/network, ten sites per
- * request, each request sent only after the previous answer arrived. Without this file each form
- * runs one batch per page load and the page offers a Continue button. Data comes from
- * window.softglazePdftNetwork.
+ * Data comes from window.softglazePdftScan and window.softglazePdftNetwork; every sentence is
+ * translated on the server.
  */
 ( function () {
 	'use strict';

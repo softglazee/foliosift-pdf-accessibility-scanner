@@ -1,6 +1,6 @@
 <?php
 /**
- * Works out the stored suggestion of documents (blueprint sections 8.4, 8.6 and 8.7).
+ * Works out the stored suggestion of documents.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -12,13 +12,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Feeds the document rows, their usage and the profile settings to the pure Classifier and
- * stores its suggestion, basis, reasons and priority score.
+ * Runs the Classifier on document rows and stores its suggestion, basis, reasons and priority.
  *
- * The write sets those four columns only, and only while the classifier's inputs still hold the
- * values that were read: a recompute that read a row just before staff answered a question can
- * never overwrite the newer result (the staff change recomputes the row itself). The decision
- * (`triage`) is never written here; staff record it themselves (blueprint D14).
+ * The write is conditional on the classifier's inputs being unchanged, so a recompute never
+ * overwrites a newer staff answer. The staff decision (`triage`) is never written here.
  */
 final class Suggestions {
 
@@ -150,8 +147,7 @@ final class Suggestions {
 	}
 
 	/**
-	 * The usage rows of the documents with the linking post's title and slug (the service-page
-	 * hint reads them; menu items and widgets have neither).
+	 * The usage rows of the documents, with the linking post's title and slug for the hints.
 	 *
 	 * @param int[] $ids Document IDs.
 	 * @return array<int, array<int, array<string, string|null>>> Rows keyed by document ID.
@@ -234,7 +230,7 @@ final class Suggestions {
 			$where_formats[]  = in_array( $column, self::INT_INPUTS, true ) ? '%d' : '%s';
 		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; wpdb::update() prepares every value, and the WHERE repeats the inputs read so a newer change wins.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; update() prepares every value; the WHERE repeats the inputs read so a newer change wins.
 		$updated = $wpdb->update( Installer::table_name( 'documents' ), $set, $where, array( '%s', '%s', '%s', '%d' ), $where_formats );
 		return is_int( $updated ) && $updated > 0;
 	}

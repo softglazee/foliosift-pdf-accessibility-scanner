@@ -17,17 +17,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Builds the report of blueprint section 13 ten sites at a time and keeps it in a site transient.
+ * Builds the network report ten sites at a time and caches it in a site transient.
  *
- * Tables stay per site: for each site the report switches to it, checks that its three tables
- * exist, reads the numbers its own Overview shows (the same cached counts), and switches back.
- * Nothing is copied into network tables. The same batches set up sites that have no tables yet
- * and queue a scan on every site.
+ * Tables stay per site: each site is switched to, checked for its tables and read through the
+ * same cached counts its Overview shows. The same batches set up sites and queue scans.
  */
 final class Network_Report {
 
 	/**
-	 * Capability for the report and its actions (blueprint D12).
+	 * Capability for the report and its actions.
 	 */
 	const CAPABILITY = 'manage_network_options';
 
@@ -42,7 +40,7 @@ final class Network_Report {
 	const PAGE = 100;
 
 	/**
-	 * Site transient holding the report (blueprint section 10.3).
+	 * Site transient holding the report.
 	 */
 	const CACHE = 'softglaze_pdft_network_report';
 
@@ -131,7 +129,7 @@ final class Network_Report {
 	public static function site_has_tables() {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the report asks the database itself whether the tables exist.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- checks whether the tables exist.
 		$found = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $wpdb->prefix . 'softglaze_pdft_' ) . '%' ) );
 		$found = is_array( $found ) ? $found : array();
 		foreach ( Installer::TABLES as $table ) {
@@ -143,8 +141,7 @@ final class Network_Report {
 	}
 
 	/**
-	 * One site's row: its name and addresses, whether it is set up, and the numbers its Overview
-	 * shows.
+	 * One site's row: name, addresses, whether it is set up, and its Overview numbers.
 	 *
 	 * @param int $site_id Site ID.
 	 * @return array<string, mixed>
@@ -168,10 +165,10 @@ final class Network_Report {
 		$site_id = get_current_blog_id();
 		$row     = array(
 			'site_id'            => $site_id,
-			// blogname is stored HTML-escaped (sanitize_option()); the report keeps the text and escapes it at output.
+			// blogname is stored HTML-escaped; keep the text and escape it at output.
 			'name'               => wp_specialchars_decode( (string) get_option( 'blogname' ), ENT_QUOTES ),
 			'url'                => home_url( '/' ),
-			// admin_url() of the current site: get_admin_url( $site_id ) would switch to the site a second time.
+			// get_admin_url( $site_id ) would switch to the site a second time.
 			'admin_url'          => admin_url( 'upload.php?page=softglaze-pdft' ),
 			'set_up'             => self::site_has_tables(),
 			'decided'            => 0,
@@ -261,7 +258,7 @@ final class Network_Report {
 		if ( 'refresh' === $task && ( null === $report || 0 === $offset ) ) {
 			$report = self::empty_report( $total );
 		} elseif ( null === $report ) {
-			// Set up or queue before any refresh: the rows of the sites they touch, and no refresh in progress.
+			// Set up or queue without a report: start one with no refresh in progress.
 			$report                = self::empty_report( $total );
 			$report['next_offset'] = null;
 		}
@@ -273,7 +270,7 @@ final class Network_Report {
 					Installer::install();
 					++$counts['set_up'];
 				} elseif ( 'queue' === $task ) {
-					// start() installs the tables first on a site that has none yet (the plugin is network-active).
+					// start() installs the tables first on a site that has none yet.
 					$outcome = ( new Queue_Runner() )->start( get_current_user_id() );
 					++$counts[ 'started' === $outcome['result'] ? 'started' : 'already_running' ];
 				}
@@ -505,9 +502,9 @@ final class Network_Report {
 	}
 
 	/**
-	 * Writes the cached report as CSV: the header row, one row per site in ID order, then the
-	 * totals row, so the file matches the screen. Every cell goes through the export's formula
-	 * guard and through the export's CSV writer, which passes all five arguments.
+	 * Writes the cached report as CSV: header, one row per site in ID order, then the totals row.
+	 *
+	 * Every cell goes through the export's formula guard and CSV writer.
 	 *
 	 * @param resource $out Writable stream.
 	 * @param bool     $bom Whether to start with a UTF-8 byte order mark.

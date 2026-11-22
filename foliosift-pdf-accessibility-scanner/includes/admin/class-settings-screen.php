@@ -17,14 +17,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The sections of the settings form (blueprint sections 11.5 and 15): Rule profile, Archive area,
- * Discovery, Analysis limits, Background analysis, Export and Data on uninstall. Every setting is
- * a value; none takes code.
+ * The settings form. Every setting is a value; none takes code.
  *
- * The form posts to options.php, which checks the softglaze_pdft-options nonce and the
- * capability from option_page_capability_softglaze_pdft, then runs Settings::sanitize(). A new
- * profile, cut-off or archive area works the suggestions out again in the background
- * (Settings::on_changed()).
+ * The form posts to options.php, which checks the nonce and the capability (filtered through
+ * option_page_capability_softglaze_pdft) and runs Settings::sanitize().
  */
 final class Settings_Screen {
 
@@ -278,7 +274,7 @@ final class Settings_Screen {
 	}
 
 	/**
-	 * Introduction of the Rule profile section: the section 2.5 help text.
+	 * Introduction of the Rule profile section.
 	 *
 	 * @return void
 	 */
@@ -334,8 +330,7 @@ final class Settings_Screen {
 	}
 
 	/**
-	 * The quoted dates and exceptions the help text refers to, each block with the label and its
-	 * citation (blueprint sections 2.1 to 2.3 and 2.5).
+	 * The quoted dates and exceptions the help text refers to, each with its label and citation.
 	 *
 	 * @return void
 	 */
@@ -401,7 +396,7 @@ final class Settings_Screen {
 	}
 
 	/**
-	 * Introduction of the Data on uninstall section (blueprint section 16).
+	 * Introduction of the Data on uninstall section.
 	 *
 	 * @return void
 	 */

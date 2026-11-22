@@ -14,12 +14,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * What the plugin does and does not do, the bundled libraries with their versions and licences,
- * and the official pages the quoted rule text comes from (blueprint section 11.7).
- *
- * The rule sources are plain links: the plugin never requests them. The library list is read
- * from licenses/third-party-notices.txt, the file that ships beside the libraries, and printed as
- * text.
+ * What the plugin does and does not do, the bundled libraries and the official sources of the
+ * quoted rule text. Sources are links only; the library list comes from the shipped notices file.
  */
 final class About_Screen {
 

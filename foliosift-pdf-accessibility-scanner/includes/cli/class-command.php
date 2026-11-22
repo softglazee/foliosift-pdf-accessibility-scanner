@@ -461,7 +461,7 @@ final class Command {
 	 * @return void
 	 */
 	private function report( array $state, Pdf_Analyser $analyser ) {
-		// The run's own "skipped" counter counts a deferred file once per pass, so files left for later are counted from the table below.
+		// The run's "skipped" counter counts a deferred file once per pass, so waiting files are counted from the table.
 		$counts = $state['counts'];
 		\WP_CLI::success(
 			sprintf(

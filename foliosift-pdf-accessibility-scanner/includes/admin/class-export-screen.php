@@ -17,9 +17,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The export form (blueprint section 11.6): which files the export holds, the column picker,
- * the byte order mark, the section 2.5 footer directly above the button, and a GET form to
- * admin-post.php with its nonce. The file is built only when the form is sent.
+ * The export form: the files it holds, the column picker, the byte order mark and the footer
+ * above the button, in a GET form to admin-post.php with its nonce.
  */
 final class Export_Screen {
 
@@ -33,7 +32,7 @@ final class Export_Screen {
 			wp_die( esc_html__( 'Sorry, you are not allowed to access this page.', 'foliosift-pdf-accessibility-scanner' ) );
 		}
 
-		// Read-only view state: the filters only choose which files the form will export, so they carry no nonce; Document_Query allow-lists every value.
+		// Read-only view state: it only chooses the files to export, so no nonce; Document_Query allow-lists every value.
 		$view    = Document_Query::from_request();
 		$filters = Csv_Exporter::filter_args( $view );
 		$count   = count( ( new Document_Query( $view ) )->ids() );
@@ -169,7 +168,7 @@ final class Export_Screen {
 	 * @return void
 	 */
 	private static function render_notice() {
-		// Read-only view state: the key only chooses which sentence is shown after the redirect, so it carries no nonce; the value is allow-listed.
+		// Read-only view state: it only chooses the sentence shown after the redirect, so no nonce; allow-listed.
 		$notice = isset( $_GET['softglaze_pdft_notice'] ) ? sanitize_key( wp_unslash( $_GET['softglaze_pdft_notice'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 		if ( 'export_no_columns' !== $notice ) {
 			return;

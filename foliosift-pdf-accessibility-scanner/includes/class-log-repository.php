@@ -1,6 +1,6 @@
 <?php
 /**
- * The audit log of staff changes and notes (blueprint section 9.2).
+ * The audit log of staff changes and notes.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -12,18 +12,15 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Append-only: rows are added and read, never changed or removed. A correction is a new row.
- * The table goes only with the whole site's data (uninstall with its toggle on, or the site
- * deleted on a network).
+ * Append-only log: rows are added and read, never changed or removed; a correction is a new row.
  *
- * Values are stored as written by Workflow: a decision as `decision` or `decision/basis`, an
- * answer as `question:answer`, a posted date as `Y-m-d H:i:s` in UTC, an assignee as a user ID;
- * '' means none. User 0 is the plugin itself (a change it found while reading a file).
+ * Values are stored as Workflow writes them: `decision` or `decision/basis`, `question:answer`,
+ * a UTC `Y-m-d H:i:s` date or a user ID; '' means none. User 0 is the plugin itself.
  */
 final class Log_Repository {
 
 	/**
-	 * Events of section 9.2.
+	 * Events the log records.
 	 */
 	const EVENTS = array( 'note', 'triage', 'basis', 'status', 'assignee', 'answer', 'posted_override', 'scan', 'bulk' );
 

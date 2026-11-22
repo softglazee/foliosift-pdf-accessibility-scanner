@@ -1,7 +1,6 @@
 <?php
 /**
- * Staff changes to a document: decision, basis, status, assignee, answers, posted date, notes
- * (blueprint sections 8.6 and 9).
+ * Staff changes to a document: decision, basis, status, assignee, answers, posted date, notes.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -13,13 +12,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The only writer of the staff fields. Every method validates its value against the Triage
- * allow-lists, writes the changed columns with updated_by and updated_gmt, and adds one log row
- * per change with the user and the UTC time (and the batch ID of a bulk action).
+ * The only writer of the staff fields: validates against the Triage allow-lists, writes the
+ * changed columns and adds one log row per change.
  *
- * The decision is whatever staff chose. Nothing here reads the plugin's suggestion, so no path
- * through this class can turn a suggestion into a decision (blueprint D14).
- *
+ * Nothing here reads the plugin's suggestion, so no path turns a suggestion into a decision.
  * Each method returns array( 'result' => 'changed'|'unchanged'|'error', 'error' => code ).
  */
 final class Workflow {
@@ -180,8 +176,7 @@ final class Workflow {
 	}
 
 	/**
-	 * Sets answers to the staff questions; null or '' clears an answer. Questions not in $answers
-	 * keep theirs. The suggestion is worked out again unless the caller does it for a whole batch.
+	 * Sets answers to the staff questions; null or '' clears one, absent questions keep theirs.
 	 *
 	 * @param int                        $id        Document ID.
 	 * @param array<string, string|null> $answers   Question (q1_us, q2, q3, q5) => yes, no, unsure, or null.

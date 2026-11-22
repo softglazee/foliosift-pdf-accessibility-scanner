@@ -79,9 +79,8 @@ final class Requirements {
 	}
 
 	/**
-	 * What staff see while analysis is off: the blueprint section 5.5 sentence when an extension
-	 * is missing, or the reinstall sentence when only the parser files are missing. Empty while
-	 * analysis is available.
+	 * What staff see while analysis is off: the missing-extension sentence, or the reinstall
+	 * sentence when only the parser files are missing. Empty while analysis is available.
 	 *
 	 * @return string
 	 */

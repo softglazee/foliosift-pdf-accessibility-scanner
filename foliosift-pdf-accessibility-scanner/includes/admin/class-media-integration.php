@@ -17,11 +17,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * The "PDF triage" column of the Media Library list and a read-only summary in the attachment
- * details (blueprint section 11.8, F12). Both are shown to users with the plugin capability
- * only, because the link leads to the Foliosift screens.
+ * details, shown only to users with the plugin capability.
  *
- * The values of a page of attachments come from one IN() query run in the_posts, so the
- * column adds exactly one query to the Media Library page whatever the number of rows.
+ * One IN() query in the_posts reads the rows of a whole page of attachments.
  */
 final class Media_Integration {
 
@@ -257,7 +255,7 @@ final class Media_Integration {
 			);
 			$html .= '</p>';
 		}
-		// The staff decision, in the column and in the field (blueprint section 11.8).
+		// The staff decision, in the column and in the field.
 		$html .= '<p class="softglaze-pdft-media-line"><span class="softglaze-pdft-media-label">' . esc_html__( 'Decision:', 'foliosift-pdf-accessibility-scanner' ) . '</span> ' . esc_html( Triage::decision_label( $row['triage'], $row['triage_basis'] ) ) . '</p>';
 		$html .= '<p class="softglaze-pdft-media-link"><a href="' . esc_url( Menu::document_url( (int) $row['id'] ) ) . '">';
 		$html .= esc_html__( 'Foliosift details', 'foliosift-pdf-accessibility-scanner' );

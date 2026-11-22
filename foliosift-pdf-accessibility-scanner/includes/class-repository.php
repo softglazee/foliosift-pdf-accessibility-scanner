@@ -14,8 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Every query on the documents table goes through this class.
  *
- * Rows change on every scan batch, so nothing here is cached: a cached row could be stale by
- * the next batch, and the table is ours alone (blueprint section 10.2).
+ * Nothing is cached: rows change on every scan batch.
  */
 final class Repository {
 
@@ -124,9 +123,8 @@ final class Repository {
 	/**
 	 * The url_hash of a Media Library row.
 	 *
-	 * A media row is identified by its attachment, not by its URL: the URL changes when the site
-	 * moves, and two attachments can point at one file. Keying the hash on the attachment ID keeps
-	 * url_hash unique without a URL comparison; linked rows hash their normalised URL instead.
+	 * Keyed on the attachment ID, not the URL: the URL changes when the site moves, and two
+	 * attachments can point at one file. Linked rows hash their normalised URL instead.
 	 *
 	 * @param int $attachment_id Attachment ID.
 	 * @return string 40 hex characters.
@@ -136,12 +134,9 @@ final class Repository {
 	}
 
 	/**
-	 * Inserts a document row or updates the existing one.
+	 * Inserts a document row or updates the existing one, found by attachment_id or url_hash.
 	 *
-	 * The row is found by attachment_id when $data has a positive one, otherwise by url_hash.
-	 * Keys that are not columns are ignored. first_seen_gmt is written only when the row is new.
-	 * A new row without url_hash gets the attachment key; without first_seen_gmt it gets the
-	 * current time (UTC).
+	 * Keys that are not columns are ignored; first_seen_gmt is written only on insert.
 	 *
 	 * @param array<string, mixed> $data Column values.
 	 * @return int|false The document ID, or false when $data has no usable key or the write failed.
@@ -276,7 +271,7 @@ final class Repository {
 	 *
 	 * @param int $after_id Only rows with a larger ID (the cursor).
 	 * @param int $limit    Rows to examine.
-	 * @return array{ids: int[], last_id: int, examined: int} IDs of orphaned rows, the last row ID examined, and how many rows were examined.
+	 * @return array{ids: int[], last_id: int, examined: int} Orphaned IDs, last ID examined, rows examined.
 	 */
 	public function find_orphaned_media( $after_id, $limit ) {
 		global $wpdb;
@@ -372,8 +367,7 @@ final class Repository {
 	}
 
 	/**
-	 * Claims a row for one parse: `scanning`, the claim time and one more attempt, but only
-	 * while the row is still waiting, so a row can never be claimed twice.
+	 * Claims a row for one parse, only while it is still waiting, so it is never claimed twice.
 	 *
 	 * @param int    $id  Document ID.
 	 * @param string $now Claim time, MySQL format, UTC.
@@ -417,9 +411,8 @@ final class Repository {
 	}
 
 	/**
-	 * Queues documents for another read (the Re-analyse bulk action): only rows of the sources
-	 * that are read on this server, and not while they are being read or after their file is
-	 * gone. Attempts start again from 0, so a file that stopped the worker twice gets two more.
+	 * Queues documents for another read (Re-analyse): only rows read on this server, not while
+	 * they are being read or after their file is gone. Attempts start again from 0.
 	 *
 	 * @param int[] $ids Document IDs.
 	 * @return int Rows changed.
@@ -534,8 +527,7 @@ final class Repository {
 	}
 
 	/**
-	 * Requeues the rows read with an older signal set (blueprint section 5.7). Rows that
-	 * stopped the worker twice (`failed`) are left for staff to re-analyse.
+	 * Requeues the rows read with an older signal set. `failed` rows are left for staff.
 	 *
 	 * @param int $version Current signals version.
 	 * @return int Rows requeued.
@@ -550,8 +542,7 @@ final class Repository {
 	}
 
 	/**
-	 * Ends the claims older than $cutoff: a row with fewer than $max_attempts attempts goes back
-	 * to `queued`, the others become `failed`. The reason of both is `stopped`.
+	 * Ends the claims older than $cutoff: back to `queued` below $max_attempts, else `failed`.
 	 *
 	 * @param string $cutoff       Claims before this time are stale, MySQL format, UTC.
 	 * @param int    $max_attempts Attempts after which a stop is final.
@@ -605,9 +596,8 @@ final class Repository {
 	}
 
 	/**
-	 * How the documents not marked missing are used (blueprint section 7.5): linked from a
-	 * published place outside the archive area; linked only from drafts, private pages, the
-	 * archive area or inactive widgets; not linked from anywhere found.
+	 * How the documents not marked missing are used: linked from a published place outside the
+	 * archive area, linked only from inactive places, or not linked from anywhere found.
 	 *
 	 * @return array{active: int, inactive_only: int, none: int}
 	 */
@@ -625,8 +615,7 @@ final class Repository {
 	}
 
 	/**
-	 * Rows per suggestion and per staff decision, for the Overview breakdown. Every row counts,
-	 * as in the Documents list the breakdown links to.
+	 * Rows per suggestion and per staff decision, for the Overview breakdown.
 	 *
 	 * @return array{suggestions: array<string, int>, decisions: array<string, int>} `none` counts rows without a suggestion yet.
 	 */
@@ -653,8 +642,7 @@ final class Repository {
 	}
 
 	/**
-	 * Rows per analysis status, suggestion (`none` before one is worked out), staff decision and
-	 * staff status, in one query; only values that occur, sorted by name (WP-CLI `status`).
+	 * Rows per analysis status, suggestion, staff decision and staff status, for WP-CLI `status`.
 	 *
 	 * @return array{analysis: array<string, int>, suggestion: array<string, int>, decision: array<string, int>, workflow: array<string, int>}
 	 */
@@ -690,7 +678,7 @@ final class Repository {
 	}
 
 	/**
-	 * The rows with the highest priority score (blueprint section 11.2, "Highest priority").
+	 * The rows with the highest priority score.
 	 *
 	 * @param int $limit Most rows.
 	 * @return array<int, array<string, string|null>>
@@ -769,7 +757,7 @@ final class Repository {
 	}
 
 	/**
-	 * The wpdb format of each value: %d for integer columns, %s for the rest. wpdb writes NULL for null values.
+	 * The wpdb format of each value: %d for integer columns, %s for the rest.
 	 *
 	 * @param array<string, mixed> $data Column values.
 	 * @return string[]

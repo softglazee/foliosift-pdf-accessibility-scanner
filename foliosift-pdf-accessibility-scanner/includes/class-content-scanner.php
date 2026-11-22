@@ -1,6 +1,6 @@
 <?php
 /**
- * Finds links to PDF files in a string (blueprint section 7.2).
+ * Finds links to PDF files in a string.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -12,12 +12,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Reads the URLs of a field (post content, a block widget, a menu link, a custom field) and maps
- * each to a document entry through Url_Mapper. Nothing is fetched; the field is only read.
+ * Reads the URLs of a field (post content, block widget, menu link, custom field) and maps each
+ * to a document through Url_Mapper. Nothing is fetched.
  *
- * Three passes: WP_HTML_Tag_Processor over the five tags that carry a document address; a bounded
- * pattern for shortcode attributes, block attributes and plain text, on at most the first 1 MB
- * of the field; and links to attachment pages, kept only when the attachment is a PDF.
+ * Three passes: the tag processor over the tags that carry an address; a bounded pattern on the
+ * first 1 MB for shortcodes, block attributes and plain text; links to attachment pages of PDFs.
  */
 final class Content_Scanner {
 
@@ -33,8 +32,8 @@ final class Content_Scanner {
 	);
 
 	/**
-	 * The section 7.2 pattern: absolute or protocol-relative, or root-relative, ending in .pdf
-	 * with an optional query or fragment.
+	 * The link pattern: an absolute, protocol-relative or root-relative URL ending in .pdf, with an
+	 * optional query or fragment.
 	 */
 	const PATTERN = '~(?:https?:)?//[^\s"\'<>\]]+?\.pdf(?:[?#][^\s"\'<>\]]*)?|/[^\s"\'<>\]]+?\.pdf(?:[?#][^\s"\'<>\]]*)?~i';
 
@@ -208,13 +207,11 @@ final class Content_Scanner {
 	}
 
 	/**
-	 * Matches of the section 7.2 pattern.
+	 * Matches of the link pattern.
 	 *
-	 * A match never contains a separator, so the pattern runs only on the separator-bounded
-	 * pieces of text that contain ".pdf", found with stripos() and strcspn(): a long run without
-	 * ".pdf" (inline image data, for example) costs one stripos() call, not a regular-expression
-	 * search from every slash. A match that starts inside a word (`2019/05/form.pdf`,
-	 * `example.org/guide.pdf`) or runs on into one (`archive.pdf.zip`) is not a link and is skipped.
+	 * The pattern runs only on separator-bounded pieces that contain ".pdf", so a long run without
+	 * it (inline image data) costs one stripos(). A match that starts inside a word
+	 * (`example.org/guide.pdf`) or runs on into one (`archive.pdf.zip`) is skipped.
 	 *
 	 * @param string $text Text, at most MAX_PATTERN_BYTES long.
 	 * @return string[]

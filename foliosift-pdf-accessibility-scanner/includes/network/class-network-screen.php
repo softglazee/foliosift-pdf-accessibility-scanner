@@ -17,13 +17,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The network report screen (blueprint sections 13 and 11.1), its forms and its CSV download.
+ * The network report screen, its batch forms and its CSV download (network-activated only).
  *
- * Exists only when the plugin is network-activated. The three forms (refresh, set up, queue a
- * scan) post to admin-post.php and run one batch of ten sites per request, so the screen works
- * without JavaScript; admin.js sends the same batches through the REST route one after another.
- * Every handler checks its nonce and manage_network_options, reads each field by name and
- * returns to this screen with wp_safe_redirect().
+ * The forms post to admin-post.php and run one batch of ten sites per request, so the screen
+ * works without JavaScript; admin.js sends the same batches through the REST route.
  */
 final class Network_Screen {
 
@@ -70,8 +67,7 @@ final class Network_Screen {
 	private $hook_suffix = '';
 
 	/**
-	 * Hooks the menu page, its assets and its handlers, on a network where the plugin is
-	 * network-activated only.
+	 * Hooks the page, its assets and its handlers, only when the plugin is network-activated.
 	 *
 	 * @return void
 	 */
@@ -206,7 +202,7 @@ final class Network_Screen {
 	 * @return int 1 or more.
 	 */
 	private static function requested_page() {
-		// Read-only view state: the page number only chooses which rows are shown, so it carries no nonce; absint, then kept inside the pages that exist.
+		// Read-only view state: the page number only chooses the rows shown, so no nonce; range-checked.
 		$paged = isset( $_GET['paged'] ) ? absint( wp_unslash( $_GET['paged'] ) ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, absint and range-checked.
 		return max( 1, $paged );
 	}
@@ -236,7 +232,7 @@ final class Network_Screen {
 			<?php elseif ( $stopped ) : ?>
 				<p>
 					<?php
-					// The stopped refresh's own count; "Sites in the network" below keeps the count there is now.
+					// The stopped refresh's own count; "Sites in the network" below shows the current count.
 					$of = max( (int) $report['total'], (int) $report['next_offset'] );
 					echo esc_html(
 						sprintf(
@@ -297,7 +293,7 @@ final class Network_Screen {
 	 * @return void
 	 */
 	private function render_notice( $sites ) {
-		// Read-only view state: these keys only choose the sentence and the Continue form shown after a redirect, so they carry no nonce; each is allow-listed or absint. The Continue form itself carries a nonce.
+		// Read-only view state: these keys only choose the message and the Continue form, so no nonce.
 		$notice = isset( $_GET['softglaze_pdft_notice'] ) ? sanitize_key( wp_unslash( $_GET['softglaze_pdft_notice'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 		$task   = isset( $_GET['softglaze_pdft_task'] ) ? sanitize_key( wp_unslash( $_GET['softglaze_pdft_task'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 		$next   = isset( $_GET['softglaze_pdft_next'] ) ? absint( wp_unslash( $_GET['softglaze_pdft_next'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, absint.
@@ -542,9 +538,8 @@ final class Network_Screen {
 	}
 
 	/**
-	 * Checks the request and runs one batch: POST only, a valid nonce, manage_network_options on a
-	 * network where the plugin is network-activated, a task from the allow-list. Any failure stops
-	 * in wp_die() and changes nothing.
+	 * Checks the request and runs one batch: POST only, a valid nonce, manage_network_options with
+	 * the plugin network-activated, and an allow-listed task. Any failure stops in wp_die().
 	 *
 	 * @return string The screen's address with the result.
 	 */

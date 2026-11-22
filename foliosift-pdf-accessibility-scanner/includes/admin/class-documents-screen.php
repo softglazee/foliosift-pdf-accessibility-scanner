@@ -20,17 +20,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The filter form, the list and the bulk form (blueprint section 11.3).
+ * The Documents tab: filter form, list and bulk form.
  *
- * Three forms, because forms cannot nest: the filter form (GET, so a new filter starts at page
- * one), the list form around the table (GET: sort links and the page number keep the view),
- * and the bulk form (POST to admin-post.php with its nonce), which the row checkboxes and the
- * bulk-action controls join through their form attribute.
+ * Forms cannot nest, so there are three: the filter form (GET, so a new filter starts at page
+ * one), the list form (GET, keeps sort and page) and the bulk form (POST with its nonce), which
+ * the row checkboxes join through their form attribute.
  */
 final class Documents_Screen {
 
 	/**
-	 * User option of the rows-per-page Screen Option (blueprint section 10.3).
+	 * User option of the rows-per-page Screen Option.
 	 */
 	const PER_PAGE_OPTION = 'softglaze_pdft_per_page';
 
@@ -138,9 +137,8 @@ final class Documents_Screen {
 	}
 
 	/**
-	 * The list filters that choose one value from a list, in the order the filter form shows
-	 * them, with their labels; the cut-off filter only while a rule profile with a cut-off is set.
-	 * The Export tab names the filters of an export with the same words.
+	 * The single-choice list filters and their labels, in form order (the cut-off filter only while
+	 * the profile has a cut-off). The Export tab names filters with the same words.
 	 *
 	 * @return array<string, array{label: string, any: string, options: array<string, string>}>
 	 */
@@ -355,7 +353,8 @@ final class Documents_Screen {
 	 * @return void
 	 */
 	private function render_notice() {
-		// Read-only view state: these keys only choose which sentence is shown after the redirect, so they carry no nonce; the key is allow-listed and the numbers are absint.
+		// Read-only view state: these keys only pick the message shown after the redirect, so they
+		// carry no nonce; the key is allow-listed and the numbers are absint.
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 		$notice  = isset( $_GET['softglaze_pdft_notice'] ) ? sanitize_key( wp_unslash( $_GET['softglaze_pdft_notice'] ) ) : '';
 		$count   = isset( $_GET['softglaze_pdft_count'] ) ? min( 1000, absint( wp_unslash( $_GET['softglaze_pdft_count'] ) ) ) : 0;

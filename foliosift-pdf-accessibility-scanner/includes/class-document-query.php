@@ -12,15 +12,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Filters, search, sort and paging of the documents table (blueprint section 11.3).
+ * Filters, search, sort and paging of the documents table.
  *
- * Every value is allow-listed in sanitize() and reaches the database only as a bound value of
- * one fixed prepared statement: each filter is written as `( %s = '' OR condition )` or as
- * `CASE %s WHEN '' THEN 1 WHEN 'value' THEN condition ... END`, and the sort as
- * `CASE %s WHEN 'column_desc' THEN column END DESC`, so no SQL text is ever assembled from
- * request data and the statement has the same shape for every view. That statement returns
- * the matching IDs in order (so the WHERE clause exists once, for the count and the page);
- * the page's rows are then read by ID.
+ * Every value is allow-listed and reaches SQL only as a bound value of one fixed prepared
+ * statement (each filter as `( %s = '' OR condition )` or a CASE on %s), so no SQL is built
+ * from request data. The statement returns the matching IDs in order; rows are read by ID.
  */
 final class Document_Query {
 
@@ -50,7 +46,7 @@ final class Document_Query {
 	const SIGNALS = array( 'untagged', 'partly_tagged', 'tagged', 'no_title', 'no_language', 'no_text', 'partial_text', 'likely_scanned', 'forms', 'encrypted', 'not_read' );
 
 	/**
-	 * "Where used" filter values (blueprint section 7.5).
+	 * "Where used" filter values.
 	 */
 	const USED = array( 'active', 'inactive_only', 'none' );
 
@@ -60,7 +56,7 @@ final class Document_Query {
 	const SCAN_STATUSES = array( 'queued', 'scanning', 'analysed', 'encrypted', 'corrupt', 'not_pdf', 'too_large', 'deferred_memory', 'failed', 'missing', 'outside_uploads', 'external' );
 
 	/**
-	 * Sort columns (blueprint section 11.3). uploaded_gmt sorts by the posted date.
+	 * Sort columns. uploaded_gmt sorts by the posted date.
 	 */
 	const ORDERBY = array( 'priority_score', 'file_size', 'page_count', 'uploaded_gmt', 'usage_active', 'updated_gmt' );
 
@@ -106,7 +102,7 @@ final class Document_Query {
 	 * @return array<string, mixed> Sanitized view state.
 	 */
 	public static function from_request() {
-		// Read-only view state: filters, search, sort and page only choose which rows are shown and change nothing, so they carry no nonce; sanitize() allow-lists every value.
+		// Read-only view state: it only chooses which rows are shown, so no nonce; sanitize() allow-lists every value.
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 		$raw = array(
 			'signal'      => isset( $_GET['signal'] ) ? sanitize_key( wp_unslash( $_GET['signal'] ) ) : '',
@@ -132,8 +128,7 @@ final class Document_Query {
 	}
 
 	/**
-	 * Limits every view-state value to its allow-list; anything else becomes '' (no filter) or
-	 * the default sort and page.
+	 * Limits every view-state value to its allow-list; anything else becomes '' or the default.
 	 *
 	 * @param array<string, mixed> $raw Values, possibly from a request.
 	 * @return array{signal: string, source: string, scan_status: string, used: string, suggestion: string, decision: string, workflow: string, assignee: string, differs: string, cutoff: string, posted_from: string, posted_to: string, s: string, orderby: string, order: string, paged: int}
@@ -281,8 +276,8 @@ final class Document_Query {
 				. " WHEN '' THEN 1"
 				. " WHEN 'none' THEN d.assignee IS NULL"
 				. ' ELSE d.assignee = %d END )'
-				// A decision differs when staff recorded one and the suggestion is missing, another value, or the same with another basis.
-				// The basis test is MySQL's NOT ( a <=> b ) written as a CASE that gives 0 or 1, never NULL, because the SQLite database of WordPress Playground has no <=>: two NULLs are equal, one NULL differs.
+				// A decision differs when the suggestion is missing, another value, or the same with another basis.
+				// The basis test is NOT ( a <=> b ) as a CASE: SQLite has no <=>; the meaning is the same on MySQL.
 				. " AND ( %s = '' OR ( d.triage <> 'undecided' AND ( d.suggestion IS NULL OR d.triage <> d.suggestion OR ( d.triage = 'probably_exempt' AND ( CASE WHEN d.triage_basis IS NULL AND d.suggestion_basis IS NULL THEN 0 WHEN d.triage_basis IS NULL OR d.suggestion_basis IS NULL THEN 1 WHEN d.triage_basis = d.suggestion_basis THEN 0 ELSE 1 END ) = 1 ) ) ) )"
 				. ' AND ( CASE %s'
 				. " WHEN '' THEN 1"
@@ -418,8 +413,7 @@ final class Document_Query {
 	}
 
 	/**
-	 * The posted date of a row and where it comes from: the staff override, the upload date,
-	 * or the date the plugin first saw the file (blueprint section 8.3, B2).
+	 * The posted date of a row and its source: staff override, upload date, or first seen.
 	 *
 	 * @param array<string, string|null> $row Document row.
 	 * @return array{gmt: string, source: string} source 'override', 'upload' or 'first_seen'.

@@ -24,13 +24,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The scan box, the counts, the rule profile box, the suggestion and decision breakdown, the
- * highest-priority files, the signal summary with the files that could not be read, and the
- * System box (blueprint section 11.2).
+ * The Overview tab: scan controls, counts, breakdowns, signal summary and System box.
  *
- * Everything is printed by PHP and works without JavaScript: the buttons are admin-post forms.
- * admin.js then takes over the same buttons, sends one REST request at a time and updates the
- * elements that carry a data-softglaze-pdft-* attribute.
+ * Works without JavaScript (the buttons are admin-post forms); admin.js then drives the same
+ * buttons through REST, one request at a time.
  */
 final class Overview_Screen {
 
@@ -100,7 +97,7 @@ final class Overview_Screen {
 	 * @return void
 	 */
 	private function render_notice() {
-		// Read-only view state: the key only chooses which sentence is shown after the redirect, so it carries no nonce; it is allow-listed below.
+		// Read-only view state: the key only picks the message shown after the redirect, so no nonce.
 		$notice = isset( $_GET['softglaze_pdft_notice'] ) ? sanitize_key( wp_unslash( $_GET['softglaze_pdft_notice'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 		if ( ! in_array( $notice, self::NOTICES, true ) ) {
 			return;
@@ -364,8 +361,7 @@ final class Overview_Screen {
 	}
 
 	/**
-	 * The signal summary of the files read so far (blueprint section 11.2), with the section 2.5
-	 * sentence under it.
+	 * The signal summary of the files read so far, with the note on what signals mean.
 	 *
 	 * @param array<string, mixed> $totals From Scan_Status::totals().
 	 * @return void
@@ -468,7 +464,7 @@ final class Overview_Screen {
 	}
 
 	/**
-	 * Requirements, limits, memory and WP-Cron (blueprint section 11.2, System box).
+	 * The System box: requirements, limits, memory and WP-Cron.
 	 *
 	 * @param array<string, mixed> $scan From Scan_Status::summary().
 	 * @return void

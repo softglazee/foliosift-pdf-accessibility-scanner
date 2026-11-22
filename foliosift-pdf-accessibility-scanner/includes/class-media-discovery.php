@@ -12,26 +12,20 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Finds PDF attachments in pages of 200 IDs and records one `media` row for each.
+ * Finds PDF attachments in pages of IDs and records one `media` row for each.
  *
- * Each page is one unit for the scan runner: it starts after a cursor (the last attachment ID
- * handled) and returns the new cursor, so a stopped scan resumes where it was. Nothing here
- * reads a file's content: size and modification time come from stat() of the file inside
- * uploads (Upload_Path), or the size from the attachment metadata when there is no such file.
- *
- * Change detection (blueprint section 5.7): a row whose file moved, changed size or changed
- * modification time since it was read is queued again, here on a full scan and through the
- * wp_update_attachment_metadata filter when another tool replaces the file.
+ * Each page resumes after a cursor (the last attachment ID handled). File content is never read
+ * here; a row whose file moved or changed size or modification time is queued again.
  */
 final class Media_Discovery {
 
 	/**
-	 * Attachments per query (blueprint section 6.2).
+	 * Attachments per query.
 	 */
 	const PAGE_SIZE = 200;
 
 	/**
-	 * Longest file_rel_path the column holds; a longer stored path is not recorded at all, because a cut path would point at the wrong file.
+	 * Longest file_rel_path the column holds; a longer path is not recorded, as a cut one would point at the wrong file.
 	 */
 	const MAX_PATH_LENGTH = 512;
 
@@ -48,7 +42,7 @@ final class Media_Discovery {
 	private $repository;
 
 	/**
-	 * Attachments (and missing-pass rows) per unit; PAGE_SIZE unless a test asks for smaller units.
+	 * Attachments (and missing-pass rows) per unit.
 	 *
 	 * @var int
 	 */
@@ -66,8 +60,7 @@ final class Media_Discovery {
 	}
 
 	/**
-	 * Hooks the upload handler. It runs on every request type, because PDFs also arrive through
-	 * the REST media endpoint and WP-CLI.
+	 * Hooks the upload handlers on every request type, as PDFs also arrive through REST and WP-CLI.
 	 *
 	 * @return void
 	 */
@@ -77,8 +70,7 @@ final class Media_Discovery {
 	}
 
 	/**
-	 * A new PDF upload is listed at once as `queued`, and its analysis is scheduled a minute
-	 * later (blueprint section 5.7) so the upload itself never waits for it.
+	 * Lists a new PDF upload as `queued` and schedules its analysis a minute later.
 	 *
 	 * @param int $attachment_id New attachment ID.
 	 * @return void
@@ -89,9 +81,8 @@ final class Media_Discovery {
 			return;
 		}
 
-		// A site of a network-activated install may get its first upload before its first admin
-		// request; a site where the plugin is not active (a site being created from another
-		// site's request) is left alone, as the content-save hooks leave it.
+		// A network site may get its first upload before its first admin request; a site where the
+		// plugin is not active (one created from another site's request) is left alone.
 		if ( ! Installer::ready() ) {
 			return;
 		}
@@ -109,9 +100,7 @@ final class Media_Discovery {
 	}
 
 	/**
-	 * Pass-through filter of wp_update_attachment_metadata: a PDF whose file another tool
-	 * replaced (its path, size or modification time changed since it was read) is queued again
-	 * and its analysis scheduled. The metadata is returned unchanged.
+	 * Queues a PDF again when another tool replaced its file. Returns the metadata unchanged.
 	 *
 	 * @param mixed $data          New attachment metadata.
 	 * @param int   $attachment_id Attachment ID.
@@ -158,8 +147,7 @@ final class Media_Discovery {
 	}
 
 	/**
-	 * Records one PDF attachment: a new row is `queued`; a known row gets its facts updated and
-	 * keeps its scan status.
+	 * Records one PDF attachment: a new row is `queued`; a known row keeps its scan status.
 	 *
 	 * @param int $attachment_id Attachment ID.
 	 * @return int|false Document ID.
@@ -189,7 +177,7 @@ final class Media_Discovery {
 	public function count_pdf_attachments() {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the same ID-range condition as the discovery pages; read once per scan start.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- same ID-range condition as the pages; read once per scan.
 		$count = $wpdb->get_var(
 			$wpdb->prepare(
 				'SELECT COUNT(*) FROM %i WHERE post_type = %s AND post_mime_type = %s AND post_status <> %s',
@@ -206,9 +194,7 @@ final class Media_Discovery {
 	/**
 	 * Records one page of PDF attachments with IDs above the cursor.
 	 *
-	 * New attachments get a row with status `queued`; known ones are updated only when a recorded
-	 * fact changed, so an unchanged library writes nothing. A known row that was read before and
-	 * whose file changed is queued again.
+	 * Known rows are written only when a fact changed; a read row whose file changed is queued again.
 	 *
 	 * @param int $cursor Last attachment ID handled; 0 to start.
 	 * @return array{cursor: int, processed: int, inserted: int, updated: int, done: bool}
@@ -227,7 +213,7 @@ final class Media_Discovery {
 			return $result;
 		}
 
-		// Loads the page's posts and their meta in two queries, so the per-attachment calls below hit the cache.
+		// Primes the post and meta caches for the page in two queries.
 		get_posts(
 			array(
 				'post_type'              => 'attachment',
@@ -288,8 +274,6 @@ final class Media_Discovery {
 	/**
 	 * Runs both passes to the end without a time budget, for WP-CLI and tests.
 	 *
-	 * The scan runner calls discover_page() and mark_missing_page() itself, one unit per call.
-	 *
 	 * @return array{found: int, inserted: int, updated: int, missing: int}
 	 */
 	public function run() {
@@ -320,10 +304,10 @@ final class Media_Discovery {
 	}
 
 	/**
-	 * IDs of PDF attachments after the cursor, in ID order. Trashed attachments are left out.
+	 * IDs of PDF attachments after the cursor, in ID order, trashed ones left out.
 	 *
-	 * WP_Query has no "ID greater than" argument, and an offset would skip or repeat rows while
-	 * attachments are added during a scan, so the page is read by ID range directly.
+	 * Read by ID range: WP_Query has no "ID greater than", and an offset would skip or repeat rows
+	 * while attachments are added during a scan.
 	 *
 	 * @param int $cursor Last attachment ID handled.
 	 * @return int[]
@@ -376,9 +360,7 @@ final class Media_Discovery {
 	}
 
 	/**
-	 * Size and modification time of the attachment's file: from stat() when Upload_Path finds a
-	 * readable .pdf inside uploads, otherwise the size from the attachment metadata (WordPress
-	 * 6.0+ stores it) and no time.
+	 * Size and modification time from stat() of the file inside uploads, else the metadata size.
 	 *
 	 * @param int         $id       Attachment ID.
 	 * @param string|null $relative Path relative to the uploads folder.
@@ -405,8 +387,7 @@ final class Media_Discovery {
 	}
 
 	/**
-	 * Whether the file of a row that was read is no longer the file that was read: another path,
-	 * another size or another modification time, or a missing file that is back.
+	 * Whether a read row's file changed: path, size or modification time, or a missing file is back.
 	 *
 	 * @param array<string, string|null> $row   Stored row.
 	 * @param array<string, mixed>       $facts Current facts.

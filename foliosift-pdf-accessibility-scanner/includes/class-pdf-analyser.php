@@ -1,6 +1,6 @@
 <?php
 /**
- * The full parse of one local PDF, inside the limits of blueprint sections 5.2 and 5.4.
+ * Full parse of one local PDF, within fixed limits.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -18,37 +18,28 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Analyses one file that Upload_Path already resolved inside uploads: quick scan, size cap,
- * memory headroom, then the parse and the signals. No database access, so the same code runs in
- * the scan runner, in tests and in tools/measure.php.
+ * Analyses one file already resolved inside uploads: quick scan, size cap, memory headroom,
+ * comment scan, then the parse and the signals. No database access.
  *
- * Two of smalot 2.13.1's limits do not throw (checked in its source): a FlateDecode stream over
- * the decode limit comes back cut to exactly that many bytes, and a container past the nesting
- * limit comes back empty. Both are detected here after the parse, so such a file is reported as
- * `corrupt` instead of being read as if it were whole.
- *
- * One cost of the parser is not proportional to the file size: each comment of a run of
- * consecutive comments is one more recursive call (Comment_Scan). Before the parse, a run longer
- * than MAX_COMMENT_RUN ends the file as `corrupt` (comment_run), and the comments that can pile up
- * on the stack are added to the memory the headroom check asks for.
+ * Two parser limits do not throw: a FlateDecode stream over the decode limit is cut to that
+ * length, and a container past the nesting limit comes back empty. Both are detected after the
+ * parse and reported as `corrupt`, so a truncated file is never read as if it were whole.
  */
 final class Pdf_Analyser {
 
 	/**
-	 * Most bytes one stream may decode to (section 5.4); smalot's own default is unlimited.
+	 * Most bytes one stream may decode to; the parser's own default is unlimited.
 	 */
 	const DECODE_LIMIT = 16777216;
 
 	/**
-	 * Deepest array or dictionary nesting (section 5.4); smalot's own default is 5,000.
+	 * Deepest array or dictionary nesting; the parser's own default is 5,000.
 	 */
 	const MAX_NESTING_DEPTH = 1000;
 
 	/**
-	 * Memory a parse may need per byte of file (section 5.4). Kept at 8 in Phase 7b: text whose
-	 * content streams compress about 3:1 needs 3.8 to 4.7 times its size, but the parser keeps
-	 * every decoded stream, so a file whose text compresses 27:1 needed 28 times its size; 8 plus
-	 * the overhead covers content that compresses up to about 10:1 at 128 MB and 256 MB.
+	 * Memory a parse may need per byte of file. The parser keeps every decoded stream, so this
+	 * covers content that compresses up to about 10:1; text that compresses more can exceed it.
 	 */
 	const MEMORY_FACTOR = 8;
 
@@ -58,29 +49,26 @@ final class Pdf_Analyser {
 	const MEMORY_OVERHEAD = 33554432;
 
 	/**
-	 * Longest run of consecutive comments the parser is given: about 5 MB of its stack. F30 has
-	 * two million; no fixture or bulk file has more than a few (Phase 7a).
+	 * Longest run of consecutive comments the parser is given (about 5 MB of its stack): each
+	 * comment of a run is one more recursive call in the parser.
 	 */
 	const MAX_COMMENT_RUN = 10000;
 
 	/**
 	 * Memory counted for each comment that can pile up on the parser's stack: about twice the
-	 * 450 bytes measured on PHP 7.4 and 8.3.
+	 * measured cost of one stack frame.
 	 */
 	const COMMENT_FRAME_BYTES = 1024;
 
 	/**
-	 * Memory counted for each object of the file (Comment_Scan `objects`). Measured in Phase 7b on
-	 * files of many small objects: 2.0 KB per object with a classic cross-reference table and
-	 * 2.7 KB in object streams (100,000 pages in 1 MB took 273 MB). That was 32-bit php-wasm,
-	 * which needed about 13% less than 64-bit PHP for an object-heavy file (F12), so about 3.1 KB
-	 * on a server; 5 KB is about one and a half times that.
+	 * Memory counted for each object of the file (Comment_Scan `objects`): about one and a half
+	 * times the measured cost, for files of many small objects whose size says little.
 	 */
 	const OBJECT_BYTES = 5120;
 
 	/**
-	 * Ceiling of the headroom check when PHP has no memory limit and WordPress names none either:
-	 * 256 MB, core's own default for WP_MAX_MEMORY_LIMIT.
+	 * Ceiling of the headroom check when neither PHP nor WordPress sets a memory limit (core's
+	 * default WP_MAX_MEMORY_LIMIT).
 	 */
 	const DEFAULT_CEILING = 268435456;
 
@@ -113,7 +101,7 @@ final class Pdf_Analyser {
 	private $decode_limit;
 
 	/**
-	 * Ceiling of the headroom check while PHP has no memory limit, in bytes; 0 for unlimited_ceiling().
+	 * Ceiling of the headroom check while PHP has no memory limit, in bytes; 0 for the default.
 	 *
 	 * @var int
 	 */
@@ -126,8 +114,7 @@ final class Pdf_Analyser {
 	 * @param int   $sample_pages   Pages read for the text layer (1-20).
 	 * @param float $memory_factor  Memory per byte of file.
 	 * @param int   $decode_limit   Most bytes one stream may decode to.
-	 * @param int   $memory_ceiling Memory the headroom check allows when PHP has no memory limit, in
-	 *                              bytes; 0 for unlimited_ceiling() (WP-CLI --max-memory sets it).
+	 * @param int   $memory_ceiling Ceiling in bytes while PHP has no memory limit; 0 for the default.
 	 */
 	public function __construct( $max_bytes, $sample_pages = 5, $memory_factor = self::MEMORY_FACTOR, $decode_limit = self::DECODE_LIMIT, $memory_ceiling = 0 ) {
 		$this->max_bytes      = max( 1, (int) $max_bytes );
@@ -140,8 +127,8 @@ final class Pdf_Analyser {
 	/**
 	 * An analyser with the site's settings and filters.
 	 *
-	 * @param int|null $max_mb     Size cap for this run in MB instead of the max_parse_mb setting (WP-CLI --max-mb).
-	 * @param int|null $ceiling_mb Memory ceiling for this run in MB while PHP has no memory limit (WP-CLI --max-memory).
+	 * @param int|null $max_mb     Size cap in MB for this run instead of the setting (WP-CLI --max-mb).
+	 * @param int|null $ceiling_mb Memory ceiling in MB while PHP has no limit (WP-CLI --max-memory).
 	 * @return self
 	 */
 	public static function from_settings( $max_mb = null, $ceiling_mb = null ) {
@@ -155,8 +142,8 @@ final class Pdf_Analyser {
 		$max_bytes = (int) apply_filters( 'softglaze_pdft_max_parse_bytes', max( 1, $max_mb ) * MB_IN_BYTES );
 
 		/**
-		 * Filters the most bytes one compressed stream in a PDF may decode to. A file with a
-		 * stream over it is reported as `corrupt` (decode_limit). At least 1 MB.
+		 * Filters the most bytes one compressed stream may decode to. A stream over it makes the file
+		 * `corrupt` (decode_limit). At least 1 MB.
 		 *
 		 * @param int $bytes Decode limit. Default 16 MB.
 		 */
@@ -177,21 +164,12 @@ final class Pdf_Analyser {
 	}
 
 	/**
-	 * Memory a file needs: the larger of its size times the memory factor and OBJECT_BYTES for
-	 * each of its objects, plus 32 MB, plus COMMENT_FRAME_BYTES for each comment that can pile up
-	 * on the parser's stack.
+	 * Memory a file needs: the larger of size times the memory factor and OBJECT_BYTES per object,
+	 * plus 32 MB, plus COMMENT_FRAME_BYTES per comment that can pile up on the parser's stack.
 	 *
-	 * The larger of the two, not their sum: the factor already covers the objects of a file whose
-	 * memory follows its size (the text and image ladders), and the object count covers a file of
-	 * many small objects whose size says little; the sum would refuse page-dense files that fit.
-	 * The larger of the two stayed above every peak measured in Phase 7b except one: text whose
-	 * content compresses far more than 10:1 (see MEMORY_FACTOR), which the backstop of a stopped
-	 * worker still ends as `failed`.
-	 *
-	 * The stacked comments are summed over every run, although the parser's stack holds only one
-	 * run at a time and unwinds when it ends. That is a deliberate upper bound, on the safe side: a
-	 * file of many short runs can be deferred for memory it would not need, never read with too
-	 * little.
+	 * The larger, not the sum: the factor covers files whose memory follows their size, the object
+	 * count covers files of many small objects. Stacked comments are summed over every run, an
+	 * upper bound: a file may be deferred for memory it does not need, never parsed with too little.
 	 *
 	 * @param int $file_size        Bytes.
 	 * @param int $stacked_comments Comments after the first of each run (Comment_Scan `stacked`).
@@ -235,13 +213,11 @@ final class Pdf_Analyser {
 	}
 
 	/**
-	 * Memory still free under the limit in force now, after any wp_raise_memory_limit() call
-	 * the batch made; that call returns false on hosts that forbid changing the limit, so its
-	 * hoped-for value is never used.
+	 * Memory still free under the limit in force now. wp_raise_memory_limit() returns false where
+	 * the host forbids a change, so the limit actually in force is read, never the hoped-for one.
 	 *
-	 * When PHP has no memory limit (-1), the check uses the ceiling instead. WP-CLI sets -1 for
-	 * every command after WordPress loads, and plugin code may not set a limit back, so without
-	 * a ceiling a WP-CLI scan would read any file whatever memory it takes (F30 used 7,251 MB).
+	 * With no PHP memory limit (-1, as WP-CLI sets for every command) the ceiling applies instead;
+	 * otherwise WP-CLI would parse any file, whatever memory it takes.
 	 *
 	 * @return int Bytes; negative when the process already uses more than the limit or ceiling.
 	 */
@@ -272,10 +248,9 @@ final class Pdf_Analyser {
 	}
 
 	/**
-	 * The default ceiling while PHP has no memory limit: the limit a web batch raises to,
-	 * WP_MAX_MEMORY_LIMIT through the filter wp_raise_memory_limit( 'softglaze_pdft' ) applies,
-	 * so a WP-CLI scan reads the files a web batch would; DEFAULT_CEILING when that is unlimited
-	 * too.
+	 * Default ceiling while PHP has no memory limit: WP_MAX_MEMORY_LIMIT through the filter that
+	 * wp_raise_memory_limit( 'softglaze_pdft' ) applies, so WP-CLI reads the files a web batch
+	 * would; DEFAULT_CEILING when that is unlimited too.
 	 *
 	 * @return int Bytes.
 	 */
@@ -300,15 +275,14 @@ final class Pdf_Analyser {
 	/**
 	 * Analyses one file: quick scan, size cap, memory headroom, comment scan, then the parse.
 	 *
-	 * `$before_parse` runs just before the parse with the quick-scan facts; when it returns false
-	 * the parse is skipped and `status` is '' (the runner lost its claim on the row).
+	 * When `$before_parse` returns false, the parse is skipped and `status` is ''.
 	 *
 	 * @param string        $path         Absolute path, already contained inside uploads.
 	 * @param callable|null $before_parse Called with the quick-scan facts; return false to stop.
 	 * @return array{status: string, error: string|null, quick: array, columns: array<string, mixed>, parsed: bool}
 	 */
 	public function analyse( $path, $before_parse = null ) {
-		// A file over the cap is never parsed, so it is not hashed either: its size alone decides, before any full read.
+		// A file over the cap is not hashed either: its size alone decides, before any full read.
 		$quick  = ( new Quick_Scan() )->scan( $path, $this->max_bytes );
 		$result = array(
 			'status'  => '',
@@ -343,7 +317,7 @@ final class Pdf_Analyser {
 		if ( $needed > $this->memory_available() ) {
 			return self::outcome( $result, 'deferred_memory', 'memory' );
 		}
-		// The size estimate cannot see a run of comments (F30) or a file of many small objects, under WP-CLI's ceiling either; the scan reads the file in bounded pieces first.
+		// The size estimate cannot see a run of comments or many small objects, so the file is read in bounded pieces first.
 		$comments = ( new Comment_Scan() )->scan( $path, self::MAX_COMMENT_RUN );
 		if ( null === $comments ) {
 			return self::outcome( $result, 'corrupt', 'unreadable' );
@@ -368,7 +342,7 @@ final class Pdf_Analyser {
 	}
 
 	/**
-	 * Parses the file with the section 5.2 limits and reads the signals.
+	 * Parses the file with the parser limits set and reads the signals.
 	 *
 	 * @param string $path Absolute path, already contained inside uploads.
 	 * @return array{status: string, error: string|null, columns: array<string, mixed>}
@@ -417,7 +391,7 @@ final class Pdf_Analyser {
 			}
 		}
 		unset( $document, $parser, $config );
-		// The parsed objects refer to each other; collect them now so the next file's headroom check sees the memory free.
+		// The parsed objects refer to each other; collect them so the next headroom check sees the memory free.
 		gc_collect_cycles();
 
 		if ( 'analysed' === $status && ! empty( $notes ) ) {
@@ -467,8 +441,8 @@ final class Pdf_Analyser {
 	}
 
 	/**
-	 * Deepest array or dictionary nesting under one object's header (the header is depth 0),
-	 * walked with a list instead of recursion and without following references to other objects.
+	 * Deepest array or dictionary nesting under one object's header (depth 0), walked without
+	 * recursion and without following references.
 	 *
 	 * @param mixed $header Object header.
 	 * @return int

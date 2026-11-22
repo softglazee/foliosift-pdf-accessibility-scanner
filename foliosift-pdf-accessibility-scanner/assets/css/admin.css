@@ -716,7 +716,7 @@
 	outline-offset: -2px;
 }
 
-/* Quoted rule text and the exception checklists (blueprint sections 2.5, 8.3, 11.4). */
+/* Quoted rule text and the exception checklists. */
 
 .softglaze-pdft-legal-label {
 	margin: var(--softglaze-pdft-space-3) 0 var(--softglaze-pdft-space-2);

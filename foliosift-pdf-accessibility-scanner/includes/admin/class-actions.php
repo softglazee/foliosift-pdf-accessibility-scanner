@@ -24,14 +24,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The Start, Pause and Resume forms on the Overview tab, the bulk form of the Documents list and
- * its confirmation forms, and the decision, answers and note forms of the detail view. They work
- * without JavaScript; admin.js sends the scan actions through the REST route instead when it runs.
+ * The scan, bulk, confirmation and detail-view forms. They work without JavaScript.
  *
- * Every handler accepts POST only, checks the nonce of its own form and then the plugin
- * capability, reads each field by name and sanitizes it at the read, and returns to our own
- * screen with wp_safe_redirect(); the way back is built from allow-listed values, never from a
- * referer. None of them reads the plugin's suggestion: staff choose every value they record.
+ * Every handler accepts POST only, checks its own nonce and then the plugin capability, sanitizes
+ * each field at the read and redirects to an allow-listed screen, never a referer. None reads the
+ * plugin's suggestion: staff choose every value they record.
  */
 final class Actions {
 
@@ -66,7 +63,7 @@ final class Actions {
 	const BULK_NONCE = 'softglaze_pdft_bulk';
 
 	/**
-	 * Bulk actions that exist. None of them applies the plugin's suggestions (blueprint D14).
+	 * Bulk actions that exist. None of them applies the plugin's suggestions.
 	 */
 	const BULK_CHOICES = array( 'set_decision', 'set_status', 'set_answers', 'assign', 'reanalyse' );
 
@@ -229,16 +226,15 @@ final class Actions {
 	}
 
 	/**
-	 * Records one staff choice on the selected files: POST only, a kind from the allow-list, the
-	 * nonce of that kind's form, the plugin capability, the IDs as positive integers and the value
-	 * from its allow-list. "Set decision" also needs the explicit confirmation field (blueprint
-	 * section 8.6). One log row per changed file, all with one batch ID.
+	 * Records one staff choice on the selected files after checking the kind, its nonce, the
+	 * capability, the IDs and the value; "Set decision" also needs the confirmation field. One log
+	 * row per changed file, all with one batch ID.
 	 *
 	 * @return string URL of the Documents list, or of the confirmation form when something is missing.
 	 */
 	public static function process_bulk_confirm_request() {
 		self::require_post();
-		// The kind names the nonce action, so it is read first; nothing changes before check_admin_referer() in bulk_input().
+		// The kind names the nonce action, so it is read first; nothing changes before bulk_input() verifies it.
 		$kind = isset( $_POST['softglaze_pdft_bulk_kind'] ) ? sanitize_key( wp_unslash( $_POST['softglaze_pdft_bulk_kind'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- read to build the nonce action; verified next.
 		if ( ! in_array( $kind, self::BULK_KINDS, true ) ) {
 			wp_die( esc_html__( 'Unknown bulk action.', 'foliosift-pdf-accessibility-scanner' ), esc_html__( 'Not allowed', 'foliosift-pdf-accessibility-scanner' ), array( 'response' => 400 ) );
@@ -309,7 +305,7 @@ final class Actions {
 		if ( ! in_array( $decision, Triage::DECISIONS, true ) || ! in_array( $status, Triage::STATUSES, true ) ) {
 			return self::document_back( $id, 'decision_invalid', 'decision' );
 		}
-		// The form posts the current assignee back as it is; it is kept even when that person can no longer be assigned, so saving other fields never unassigns a file.
+		// The current assignee is kept even when no longer assignable, so saving other fields never unassigns a file.
 		$reassign = absint( $row['assignee'] ) !== $assignee;
 		if ( $reassign && $assignee > 0 && ! Triage::is_assignable( $assignee ) ) {
 			return self::document_back( $id, 'assignee_invalid', 'decision' );
@@ -671,9 +667,8 @@ final class Actions {
 	}
 
 	/**
-	 * Checks the nonce and the capability of a bulk form, then reads its fields by name: the IDs
-	 * (positive integers, each once, at most BULK_LIMIT), the list view it came from (allow-listed,
-	 * for the way back) and the values the forms may send, each sanitized at the read.
+	 * Checks the nonce and capability of a bulk form, then reads its fields by name: the IDs (at
+	 * most BULK_LIMIT), the allow-listed list view to return to, and the form values.
 	 *
 	 * @param string $nonce_action Nonce action of the form.
 	 * @return array<string, mixed>
@@ -733,7 +728,7 @@ final class Actions {
 	}
 
 	/**
-	 * Stops anything but a POST request before any other check (test plan S3).
+	 * Stops anything but a POST request before any other check.
 	 *
 	 * @return void
 	 */

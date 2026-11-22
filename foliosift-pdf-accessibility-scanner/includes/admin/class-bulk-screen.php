@@ -18,12 +18,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * The small form that each bulk action opens (blueprint section 11.3): the selected files, the
- * value staff choose, and for "Set decision" the confirmation of section 8.6 with a checkbox that
- * must be ticked. It works without JavaScript. Showing it changes nothing: the form posts to
- * admin-post.php, where the nonce, the capability and every value are checked.
+ * The confirmation form that each bulk action opens: the selected files, the value staff choose
+ * and, for "Set decision", a checkbox that must be ticked.
  *
- * There is no form here, or anywhere, that records the plugin's suggestions as decisions.
+ * Showing it changes nothing; the handler checks the nonce, the capability and every value. No
+ * form records the plugin's suggestions as decisions.
  */
 final class Bulk_Screen {
 
@@ -47,7 +46,8 @@ final class Bulk_Screen {
 			wp_die( esc_html__( 'Sorry, you are not allowed to access this page.', 'foliosift-pdf-accessibility-scanner' ) );
 		}
 
-		// Read-only view state: the kind and the IDs only choose which form and which files are shown; the form itself carries the nonce, and the handler checks everything again.
+		// Read-only view state: the kind and IDs only choose what is shown; the form carries the nonce
+		// and the handler checks everything again.
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 		$kind = isset( $_GET['bulk'] ) ? sanitize_key( wp_unslash( $_GET['bulk'] ) ) : '';
 		$list = isset( $_GET['documents'] ) ? sanitize_text_field( wp_unslash( $_GET['documents'] ) ) : '';
@@ -275,7 +275,7 @@ final class Bulk_Screen {
 	 * @return void
 	 */
 	private static function render_notice() {
-		// Read-only view state: the key only chooses which sentence is shown after the redirect, so it carries no nonce; it is allow-listed below.
+		// Read-only view state: the key only picks the message shown after the redirect, so no nonce.
 		$notice = isset( $_GET['softglaze_pdft_notice'] ) ? sanitize_key( wp_unslash( $_GET['softglaze_pdft_notice'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 		if ( ! in_array( $notice, self::NOTICES, true ) ) {
 			return;

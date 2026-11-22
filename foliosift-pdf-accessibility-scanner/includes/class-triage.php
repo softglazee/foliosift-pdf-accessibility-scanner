@@ -1,7 +1,6 @@
 <?php
 /**
- * The staff fields of a document: decision, basis, workflow status, assignee and answers
- * (blueprint section 9.1).
+ * The staff fields of a document: decision, basis, workflow status, assignee and answers.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -13,11 +12,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Allow-lists and labels of the values staff record, shared by the forms, the handlers, the list
- * and the history, so a value is checked and named the same way everywhere.
+ * Allow-lists and labels of the values staff record, shared by forms, handlers, list and history.
  *
- * The decision is the organisation's own; the suggestion (Classifier) is only advice, and its
- * labels live here too so that the two are never confused on screen.
+ * The decision is the organisation's own; the suggestion's labels live here too so the two are
+ * never confused on screen.
  */
 final class Triage {
 

@@ -1,6 +1,6 @@
 <?php
 /**
- * The scan runner: state machine, atomic lock and one tick (blueprint section 6).
+ * The scan runner: state machine, atomic lock and one tick.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -12,27 +12,20 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Runs a scan in small units behind one lock, so WP-Cron, the open Overview screen and WP-CLI
- * can drive the same scan but never work at the same time (blueprint D7, D23).
+ * Runs a scan in small units behind one lock, so WP-Cron, the Overview screen and WP-CLI can
+ * drive the same scan but never at the same time.
  *
- * Phases: idle, discover_media, discover_links, analyse, finishing, then idle again; a running
- * scan can be paused in any phase. One tick works the current phase until its time budget is
- * used, the phase is done or staff paused, saving the cursor after every unit. A third mode,
- * `recompute`, runs only the archive and suggest steps of `finishing`: it works the suggestions
- * out again after a settings change without reading any file.
+ * Phases: idle, discover_media, discover_links, analyse, finishing, then idle; `recompute` mode
+ * runs only the suggestion steps of `finishing` and reads no file.
  *
- * Two options rows are written with prepared SQL instead of the options API:
- * - softglaze_pdft_lock, because add_option() is not atomic: it checks a cached copy and then
- *   runs INSERT ... ON DUPLICATE KEY UPDATE, so two requests can both believe they hold it;
- * - softglaze_pdft_scan_state, by compare-and-swap, because update_option() is last-writer-wins:
- *   a batch saving its cursor could otherwise overwrite a Pause that arrived a moment earlier.
- * Both are read straight from the table for the same reason (a cached copy can be stale), and
- * neither is autoloaded.
+ * The lock and the scan state are written with prepared SQL and read from the table: add_option()
+ * is not atomic, and update_option() is last-writer-wins, so a batch saving its cursor could
+ * overwrite a Pause. The state is written by compare-and-swap.
  */
 final class Queue_Runner {
 
 	/**
-	 * Scan state option (section 6.1), stored as JSON.
+	 * Scan state option, stored as JSON.
 	 */
 	const STATE_OPTION = 'softglaze_pdft_scan_state';
 
@@ -72,11 +65,9 @@ final class Queue_Runner {
 	const LOCK_TTL = 300;
 
 	/**
-	 * Seconds a WP-CLI lock lives without a refresh. The lock is refreshed between files only, and
-	 * WP-CLI has no time budget and may read files of up to 256 MB, so one parse can outlast
-	 * LOCK_TTL. A web batch must neither take the scan over then nor end the claim of the file
-	 * still being read (it recovers stale claims only once it holds the lock). The cost: a WP-CLI
-	 * run stopped by a signal, which no shutdown handler sees, holds the scan for up to an hour.
+	 * Seconds a WP-CLI lock lives without a refresh. WP-CLI has no time budget and refreshes only
+	 * between files, so one parse can outlast LOCK_TTL; a CLI run killed by a signal holds the scan
+	 * for up to an hour.
 	 */
 	const CLI_LOCK_TTL = 3600;
 
@@ -101,21 +92,18 @@ final class Queue_Runner {
 	const PHASES = array( 'idle', 'discover_media', 'discover_links', 'analyse', 'finishing' );
 
 	/**
-	 * Steps inside a phase: discover_media (attachments, missing), discover_links (posts, parents,
-	 * menus, widgets, meta), analyse (files), finishing (usage, then archive and suggest, then the
-	 * retry pass at '', then a round over the files queued behind that pass at 'requeued').
+	 * Steps inside a phase. `finishing` runs usage, archive and suggest, then the retry pass ('')
+	 * and a round over the files queued behind it ('requeued').
 	 */
 	const STEPS = array( '', 'attachments', 'missing', 'posts', 'parents', 'menus', 'widgets', 'meta', 'files', 'usage', 'archive', 'suggest', 'requeued' );
 
 	/**
-	 * Steps of `finishing` that work the suggestions out again without reading any file: archive
-	 * (in_archive_area of the usage rows, after the archive prefixes changed) and suggest.
+	 * Steps of `finishing` that work the suggestions out again without reading any file.
 	 */
 	const RECOMPUTE_STEPS = array( 'archive', 'suggest' );
 
 	/**
-	 * Run modes: a full scan, the analysis of queued files only, or the suggestions only (after the
-	 * rule profile, the custom cut-off or the archive prefixes changed; blueprint section 15).
+	 * Run modes: a full scan, queued files only, or suggestions only (after a rule setting changed).
 	 */
 	const MODES = array( 'full', 'analyse_only', 'recompute' );
 
@@ -130,8 +118,8 @@ final class Queue_Runner {
 	const FATAL_ERRORS = array( E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR, E_RECOVERABLE_ERROR );
 
 	/**
-	 * Memory held during a batch and freed first by the shutdown handler, so that after
-	 * "Allowed memory size exhausted" it still has room for its few queries.
+	 * Memory held during a batch and freed first by the shutdown handler, so it has room for its
+	 * queries after memory exhaustion.
 	 */
 	const RESERVE_BYTES = 1048576;
 
@@ -213,9 +201,8 @@ final class Queue_Runner {
 	private $links;
 
 	/**
-	 * Raises the memory limit at the start of a batch: wp_raise_memory_limit( 'softglaze_pdft' ).
-	 * Tests pass a stand-in for a host that forbids raising it, because the WordPress test suite
-	 * defines WP_MAX_MEMORY_LIMIT as -1 and the real call then always succeeds.
+	 * Raises the memory limit at the start of a batch. Tests pass a stand-in, because the test
+	 * suite sets WP_MAX_MEMORY_LIMIT to -1 and the real call always succeeds there.
 	 *
 	 * @var callable
 	 */
@@ -260,7 +247,7 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Hooks the cron callbacks. They run on every request type, because WP-Cron runs in its own.
+	 * Hooks the cron callbacks on every request type, because WP-Cron runs in its own.
 	 *
 	 * @return void
 	 */
@@ -273,9 +260,7 @@ final class Queue_Runner {
 
 	/**
 	 * Callback of admin_init: schedules the weekly scan again when the setting is on and its event
-	 * is gone. Network deactivation removes the event on every site, and network activation does
-	 * no per-site work (Plugin::activate()); a database restored without its cron option loses it
-	 * too. Two option reads on an admin request, never on the front end.
+	 * is gone (network deactivation or a restored database can remove it).
 	 *
 	 * @return void
 	 */
@@ -335,8 +320,8 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Analyses one document behind the same lock as the scan, so it can never be read twice at
-	 * once. While the lock is held elsewhere, the analysis is tried again in a minute.
+	 * Analyses one document behind the scan lock, so it is never read twice at once; retried in a
+	 * minute while the lock is held elsewhere.
 	 *
 	 * @param int $document_id Document ID.
 	 * @return string The status stored, 'busy', or '' when nothing was done.
@@ -408,8 +393,8 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Starts a scan when none is in progress. A run that only works out suggestions is taken over
-	 * (it never blocks a scan): the new run keeps its request and recomputes before it ends.
+	 * Starts a scan when none is in progress. A suggestions-only run is taken over; the new run
+	 * keeps its request.
 	 *
 	 * @param int    $user_id Who started it.
 	 * @param string $mode    'full', or 'analyse_only' to skip discovery.
@@ -454,12 +439,10 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Asks for the suggestions of every document to be worked out again in the background, after
-	 * the rule profile, the custom cut-off or the archive prefixes changed. No file is read.
+	 * Asks for every document's suggestion to be worked out again, without reading any file.
 	 *
-	 * With no run in progress a recompute-only run starts. Otherwise the request is kept in the
-	 * state and the run in progress (paused or not) does the work before it ends; the decision is
-	 * made on the freshly read state, so a request is never lost.
+	 * Starts a recompute-only run when idle; otherwise the request is stored in the freshly read
+	 * state and the run in progress does it before it ends, so it is never lost.
 	 *
 	 * @param bool $archive Whether the archive prefixes changed, so in_archive_area is recomputed first.
 	 * @return array{result: string, state: array<string, mixed>} result 'started' or 'queued'.
@@ -549,8 +532,7 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Works the current phase until the time budget is used, the phase is done or staff paused
-	 * (blueprint section 6.2).
+	 * Works the current phase until the time budget is used, the phase is done or staff paused.
 	 *
 	 * @param string $driver 'cron', 'rest' or 'cli'.
 	 * @return array{result: string, state: array<string, mixed>} result 'worked', 'busy', 'idle', 'paused', 'lost_lock' or 'not_saved'.
@@ -580,7 +562,8 @@ final class Queue_Runner {
 		$deadline       = $budget > 0 ? $this->now() + $budget : 0.0;
 		$this->deadline = $deadline;
 
-		// A claim older than ten minutes belongs to a worker that stopped: a working one refreshes the lock after every file, and while a WP-CLI parse runs its hour-long lock keeps this code from running at all.
+		// A claim older than ten minutes belongs to a stopped worker: a working one refreshes the lock
+		// after every file, and a WP-CLI parse holds an hour-long lock that keeps this from running.
 		$this->analysis->recover_stale_claims();
 
 		$result = 'worked';
@@ -635,8 +618,8 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Seconds one tick may work: cron uses the time_budget_seconds setting, REST at most 10,
-	 * both at most half of max_execution_time when that is set; WP-CLI has no budget (0).
+	 * Seconds one tick may work: cron uses the setting, REST at most 10, both at most half of
+	 * max_execution_time; WP-CLI has no budget (0).
 	 *
 	 * @param string $driver 'cron', 'rest' or 'cli'.
 	 * @return float
@@ -687,8 +670,8 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Takes the lock: a prepared INSERT IGNORE, or the takeover of an expired lock by a
-	 * conditional UPDATE. Either one must change exactly one row.
+	 * Takes the lock: a prepared INSERT IGNORE, or a conditional UPDATE of an expired lock. Either
+	 * must change exactly one row.
 	 *
 	 * @param int $ttl Seconds the lock lives without a refresh: LOCK_TTL, or CLI_LOCK_TTL for WP-CLI.
 	 * @return bool Whether this runner now holds the lock.
@@ -717,9 +700,8 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Moves the lock's expiry forward by the time it was taken for. Called after every unit and
-	 * every file, so a long WP-CLI run (which has no time budget) is never mistaken for a stopped
-	 * one.
+	 * Moves the lock's expiry forward. Called after every unit and file, so a long WP-CLI run is
+	 * never mistaken for a stopped one.
 	 *
 	 * @return bool False when this runner no longer holds the lock.
 	 */
@@ -783,23 +765,21 @@ final class Queue_Runner {
 	public static function delete_lock() {
 		global $wpdb;
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the lock row is written with prepared SQL (see acquire_lock()), so it is removed the same way.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- the lock row is written with prepared SQL, so it is removed the same way.
 		$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE option_name = %s', $wpdb->options, self::LOCK_OPTION ) );
 		wp_cache_delete( self::LOCK_OPTION, 'options' );
 	}
 
 	/**
-	 * Shutdown handler of a batch, registered once per runner at the batch's start. When PHP
-	 * stops while this runner holds the lock: after a fatal error (memory exhaustion and timeouts
-	 * included) the document being parsed is recorded as stopped (blueprint section 5.5), then the
-	 * lock is released and the next batch scheduled, so the scan does not wait for the lock to
-	 * expire.
+	 * Shutdown handler of a batch. After a fatal error (memory or time included) while this runner
+	 * holds the lock, records the document being parsed as stopped, releases the lock and schedules
+	 * the next batch.
 	 *
 	 * @param array|null $error The last error; error_get_last() when null (as PHP calls it).
 	 * @return void
 	 */
 	public function on_shutdown( $error = null ) {
-		// Freed first: after "Allowed memory size exhausted" this is the only free memory under the limit.
+		// Freed first: after memory exhaustion this is the only free memory under the limit.
 		$this->reserve = null;
 		if ( ! $this->holds_lock() ) {
 			return;
@@ -819,9 +799,8 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Prepares a batch: the shutdown handler (once per runner), the memory limit raised in the
-	 * plugin's own context (the limit in force afterwards is what the headroom check reads), and
-	 * the memory reserve.
+	 * Prepares a batch: the shutdown handler, the memory limit raised in the plugin's own context,
+	 * and the memory reserve.
 	 *
 	 * @return void
 	 */
@@ -830,7 +809,7 @@ final class Queue_Runner {
 			register_shutdown_function( array( $this, 'on_shutdown' ) );
 			$this->shutdown_registered = true;
 		}
-		// The return value is not used: the headroom check reads the limit in force (Pdf_Analyser::memory_available(), with its ceiling while the limit is -1).
+		// The return value is not used: the headroom check reads the limit in force.
 		call_user_func( $this->raise_memory );
 		$this->reserve = str_repeat( ' ', self::RESERVE_BYTES );
 	}
@@ -850,9 +829,8 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Analyses up to $limit rows in the given statuses after a cursor, checking the time budget
-	 * between files (at least one file per unit, so a scan always moves) and refreshing the lock
-	 * after each file, because one file can take long.
+	 * Analyses up to $limit rows after a cursor, checking the time budget between files (at least
+	 * one file per unit) and refreshing the lock after each file.
 	 *
 	 * @param int      $after_id Cursor: the last document ID handled.
 	 * @param int      $limit    Most files in this unit.
@@ -895,8 +873,8 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Prepares the analyse phase: a full scan first requeues the rows read with an older signal
-	 * set (blueprint section 5.7). Returns how many rows wait, for the progress bar.
+	 * Prepares the analyse phase (a full scan first requeues rows read with an older signal set)
+	 * and returns how many rows wait.
 	 *
 	 * @param string $mode 'full' or 'analyse_only'.
 	 * @return int
@@ -972,7 +950,7 @@ final class Queue_Runner {
 				break;
 
 			case 'discover_links':
-				// Passes in order (section 7.1): content, attachment parents, menus, widgets, custom fields.
+				// Passes in order: content, attachment parents, menus, widgets, custom fields.
 				$now = $this->gmt();
 				switch ( $state['step'] ) {
 					case 'parents':
@@ -1015,7 +993,7 @@ final class Queue_Runner {
 				break;
 
 			case 'analyse':
-				// Without zlib, iconv or the parser files the rows stay queued and the screen says why (section 5.6).
+				// Without zlib, iconv or the parser files the rows stay queued and the screen says why.
 				if ( ! Requirements::analysis_available() ) {
 					$change['phase'] = 'finishing';
 					$change['step']  = self::finishing_step( $state['mode'] );
@@ -1036,7 +1014,7 @@ final class Queue_Runner {
 				break;
 
 			case 'finishing':
-				// A full scan saw every place that links a PDF; rows it did not see in this run are gone from the site.
+				// A full scan saw every place that links a PDF; rows it did not see are gone from the site.
 				if ( 'usage' === $state['step'] ) {
 					$page                   = '' === $state['started_gmt'] ? array(
 						'removed' => 0,
@@ -1049,7 +1027,7 @@ final class Queue_Runner {
 					}
 					break;
 				}
-				// The archive area changed: the links of every post are placed in or out of it again, and the use counts follow.
+				// The archive area changed: every post's links are placed in or out of it again.
 				if ( 'archive' === $state['step'] ) {
 					$page                          = $this->links->archive_page( $state['cursor']['archive'] );
 					$change['cursor']['archive']   = $page['cursor'];
@@ -1078,7 +1056,8 @@ final class Queue_Runner {
 					}
 					break;
 				}
-				// One more pass before the run ends: files deferred for memory get their retry, and files queued behind the cursor (requeued after a stop, or uploaded during the run) are read.
+				// One more pass before the run ends: retries for files deferred for memory, and files queued
+				// behind the cursor.
 				if ( 'recompute' !== $state['mode'] && Requirements::analysis_available() ) {
 					$statuses                     = 'requeued' === $state['step'] ? array( 'queued' ) : array( 'queued', 'deferred_memory' );
 					$work                         = $this->analyse_rows( $state['cursor']['deferred'], $this->batch_size(), $statuses );
@@ -1087,7 +1066,8 @@ final class Queue_Runner {
 					if ( ! $work['done'] ) {
 						break;
 					}
-					// Files queued behind the cursor while the pass ran (Re-analyse, a content save, a replaced file) are read before the run ends, as the Documents screen promises: a round over the queued files follows, and another only after a round that read a file, so a row no read moves out of `queued` cannot keep the run going.
+					// Files queued behind the cursor during the pass are read before the run ends. Another round
+					// follows only one that read a file, so a row that never leaves `queued` cannot loop the run.
 					$read = self::files_read( $state['counts'], $work['add'] );
 					if ( ( 'requeued' !== $state['step'] || $read > $state['round_read'] ) && $this->repository->count_statuses( array( 'queued' ) ) > 0 ) {
 						$change['step']               = 'requeued';
@@ -1132,7 +1112,7 @@ final class Queue_Runner {
 		}
 		$current['last_tick_gmt'] = $now;
 
-		// The request flags are read here, on the freshly read state, so one set during this unit is never lost.
+		// Request flags are read from the freshly read state, so one set during this unit is never lost.
 		$entering = false;
 		if ( 'idle' === $current['phase'] && $current['recompute'] ) {
 			$current['phase'] = 'finishing';
@@ -1167,9 +1147,8 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Writes the state by compare-and-swap: the UPDATE matches only the exact value that was
-	 * read, so a concurrent writer makes it change no row and the change is applied again to the
-	 * new value. Every write increments `rev`, so a successful write always changes the row.
+	 * Writes the state by compare-and-swap: the UPDATE matches only the value that was read, and a
+	 * concurrent write makes it retry on the new value. `rev` makes every write change the row.
 	 *
 	 * @param callable $change Receives the current state; returns the new state, or null for no change.
 	 * @return array{0: bool, 1: array<string, mixed>} Whether a write happened, and the state after it.
@@ -1191,7 +1170,7 @@ final class Queue_Runner {
 			}
 
 			if ( null === $raw ) {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- compare-and-swap scan state: the first write must not overwrite a concurrent one, which add_option() would.
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- compare-and-swap scan state: the first write must not overwrite a concurrent one.
 				$wpdb->query( $wpdb->prepare( 'INSERT IGNORE INTO %i (option_name, option_value, autoload) VALUES (%s, %s, %s)', $wpdb->options, self::STATE_OPTION, $json, 'off' ) );
 			} else {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- compare-and-swap scan state: changes the row only if nobody wrote it since it was read.
@@ -1279,10 +1258,7 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Cursor fields: last attachment ID, last document ID of the missing pass, last post ID, last
-	 * attachment ID of the parent pass, last menu item ID, last meta_id, last document ID
-	 * analysed, last document ID of the finishing pass, last post ID of the archive step and last
-	 * document ID of the suggest step.
+	 * Cursor fields of every phase and step, each the last ID handled.
 	 *
 	 * @return array<string, int>
 	 */
@@ -1302,8 +1278,8 @@ final class Queue_Runner {
 	}
 
 	/**
-	 * Counters of one run: PDF attachments found and marked missing; files analysed, failed and
-	 * skipped; places searched for links, links to PDFs recorded, and stale usage rows removed.
+	 * Counters of one run: files found, missing, analysed, failed and skipped; places searched,
+	 * links recorded and stale usage rows removed.
 	 *
 	 * @return array<string, int>
 	 */

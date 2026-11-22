@@ -1,6 +1,6 @@
 <?php
 /**
- * Reads and writes the usage table (blueprint section 7.5).
+ * Reads and writes the usage table.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -14,12 +14,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * One row per document, object type, object ID and context: where a PDF is linked from.
  *
- * Object types are `post` (contexts `content`, `meta` and `attached`), `menu_item` (context
- * `menu`) and `widget` (context `widget`). Active use (section 7.5) counts the objects that link
- * a document from a published place outside the archive area; being an attachment's parent
- * (`attached`) is a relation, not a link, so it counts in usage_total only.
- *
- * Rows change on every scan batch and every save, so nothing here is cached.
+ * Active use counts objects that link a document from a published place outside the archive
+ * area; an attachment's parent (`attached`) is a relation, not a link. Nothing here is cached.
  */
 final class Usage_Repository {
 
@@ -167,8 +163,8 @@ final class Usage_Repository {
 	}
 
 	/**
-	 * Adds or refreshes one row without removing others (custom fields, whose rows of one post
-	 * can span several units; rows not seen in a full scan are removed at `finishing`).
+	 * Adds or refreshes one row without removing others (custom fields, whose rows can span several
+	 * units; rows a full scan did not see are removed at `finishing`).
 	 *
 	 * @param int                  $document_id Document ID.
 	 * @param string               $object_type One of OBJECT_TYPES.
@@ -286,10 +282,8 @@ final class Usage_Repository {
 	}
 
 	/**
-	 * Recomputes usage_total and usage_active on the documents rows (section 7.5): distinct
-	 * objects, and distinct objects that link the document from a published place outside the
-	 * archive area. Then the documents' suggestions, because the archive-area condition (A4), the
-	 * hints and the priority read where a file is linked.
+	 * Recomputes usage_total and usage_active on the document rows, then the documents'
+	 * suggestions, which depend on where a file is linked.
 	 *
 	 * @param int[] $document_ids Document IDs.
 	 * @return void
@@ -299,7 +293,7 @@ final class Usage_Repository {
 
 		$document_ids = self::ids( $document_ids );
 		foreach ( array_chunk( $document_ids, self::CHUNK ) as $chunk ) {
-			// One string per object instead of COUNT(DISTINCT type, id), which only MySQL accepts (the SQLite database of WordPress Playground refuses it). Both columns are NOT NULL and a type never holds ':', so the count is the same.
+			// COUNT(DISTINCT type, id) is MySQL-only (SQLite refuses it); one string per object counts the same, as type never holds ':'.
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom tables; counters change with every usage change.
 			$wpdb->query(
 				$wpdb->prepare(

@@ -1,6 +1,6 @@
 <?php
 /**
- * Normalises a URL found in content and maps it to a document (blueprint sections 7.3 and 7.4).
+ * Normalises a URL found in content and maps it to a document.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -12,14 +12,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Decides what a link to a PDF points at: an attachment, a file inside the uploads folder, a
- * place on this site outside uploads, or another website. Nothing here ever requests a URL:
- * files on other hosts are listed, never downloaded (D8), and local files are only located,
- * never opened (D9).
+ * Decides what a link to a PDF points at: an attachment, a file in uploads, a place on this site
+ * outside uploads, or another website. No URL is ever requested and no file is opened here.
  *
- * Identity: every variant of one address (http or https, www. or not, protocol-relative,
- * root-relative, a host from the also_local_hosts setting, a query, a fragment, percent-encoding,
- * an upper-case .PDF) gives one key, so one file is one document.
+ * Every variant of one address (scheme, www., relative forms, also_local_hosts, query, fragment,
+ * percent-encoding, .PDF case) gives one key, so one file is one document.
  */
 final class Url_Mapper {
 
@@ -41,7 +38,7 @@ final class Url_Mapper {
 	private $home_scheme = 'http';
 
 	/**
-	 * Host of home_url() with its port when that is not the default, such as example.org or example.org:8080.
+	 * Host of home_url() with a non-default port, such as example.org:8080.
 	 *
 	 * @var string
 	 */
@@ -62,7 +59,7 @@ final class Url_Mapper {
 	private $local_hosts = array();
 
 	/**
-	 * Decoded path of the uploads base URL without a trailing slash, or null when uploads are unavailable.
+	 * Decoded path of the uploads base URL without a trailing slash; null without uploads.
 	 *
 	 * @var string|null
 	 */
@@ -124,15 +121,12 @@ final class Url_Mapper {
 	}
 
 	/**
-	 * The normalised form of a URL (section 7.3), or null when it is not an http or https
-	 * address this plugin handles.
+	 * The normalised form of a URL, or null when it is not an http or https address handled here.
 	 *
-	 * Protocol-relative and root-relative URLs are resolved against home_url(); a
-	 * document-relative path (no leading slash) is ignored, because its base depends on the
-	 * page it is shown on. Scheme and host are lower-cased, default ports dropped, query and
-	 * fragment removed, the path decoded once and its case kept, except the .pdf extension,
-	 * which is lower-cased so that agenda.PDF and agenda.pdf are one file (F4). Dot segments and
-	 * backslashes are kept as they are; the containment check refuses them.
+	 * Relative URLs resolve against home_url(); a document-relative path is ignored, as its base
+	 * depends on the page. Scheme and host are lower-cased; default port, query and fragment are
+	 * dropped; the path is decoded once and keeps its case, except a lower-cased .pdf extension.
+	 * Dot segments and backslashes are kept for the containment check to refuse.
 	 *
 	 * @param mixed $url URL as found.
 	 * @return array{url: string, key: string, hash: string, path: string, raw_path: string, query: string, local: bool, is_pdf: bool}|null
@@ -196,13 +190,11 @@ final class Url_Mapper {
 	}
 
 	/**
-	 * Maps a link to a PDF file to what it points at (section 7.4), or null when the URL is not
-	 * a link to a PDF this plugin handles.
+	 * Maps a link to a PDF to what it points at, or null when it is not a PDF link handled here.
 	 *
-	 * Kinds: `media` (an attachment; its own row is used), `linked_local` (a file inside the
-	 * uploads folder that is not an attachment; `reason` is null when it can be read, `missing`
-	 * or `not_pdf_extension` otherwise), `outside_uploads` (this site, but not inside uploads, or
-	 * a path that tries to leave it) and `external` (another host, never requested).
+	 * Kinds: `media` (an attachment), `linked_local` (a file in uploads that is not an attachment;
+	 * `reason` null when readable, else `missing` or `not_pdf_extension`), `outside_uploads` (this
+	 * site outside uploads, or a path that tries to leave it) and `external` (never requested).
 	 *
 	 * @param mixed $url URL as found.
 	 * @return array{kind: string, key: string, url_hash: string, url: string, attachment_id: int, file_rel_path: string|null, path: string|null, reason: string|null}|null
@@ -276,11 +268,8 @@ final class Url_Mapper {
 	}
 
 	/**
-	 * The PDF attachment whose attachment page a link on this site opens (section 7.2 step 3),
-	 * resolved with url_to_postid(); 0 for any other link.
-	 *
-	 * Only links that look like pages are looked up (no file extension, or .php or .html), and
-	 * each address once per mapper.
+	 * The PDF attachment whose attachment page a link on this site opens, through url_to_postid();
+	 * 0 for any other link. Only page-like links are looked up, each once per mapper.
 	 *
 	 * @param mixed $url URL as found.
 	 * @return int Attachment ID, or 0.
@@ -323,7 +312,7 @@ final class Url_Mapper {
 	}
 
 	/**
-	 * The path relative to the uploads folder when a decoded URL path is inside the uploads base path.
+	 * The path relative to uploads when a decoded URL path is inside the uploads base path.
 	 *
 	 * @param string $path Decoded URL path.
 	 * @return string|null
@@ -333,7 +322,7 @@ final class Url_Mapper {
 			return null;
 		}
 		$relative = substr( $path, strlen( $this->uploads_path ) + 1 );
-		// On a network's main site, uploads/sites/N/ holds the files of the other sites, which are not this site's.
+		// On a network's main site, uploads/sites/N/ holds other sites' files.
 		if ( '' === $relative || ( is_multisite() && is_main_site() && 1 === preg_match( '#^sites/\d+/#', $relative ) ) ) {
 			return null;
 		}
@@ -341,12 +330,11 @@ final class Url_Mapper {
 	}
 
 	/**
-	 * Locates a path relative to uploads without opening it (blueprint D9).
+	 * Locates a path relative to uploads without opening it.
 	 *
 	 * NUL bytes, backslashes, `.` and `..` segments and absolute paths are refused before any
-	 * filesystem call, so a link written as ../, %2e%2e%2f (decoded once) or ..\ never reaches
-	 * the disk; then Upload_Path::resolve() requires realpath() to stay inside the resolved
-	 * uploads folder, which also refuses a symbolic link that leads out of it.
+	 * filesystem call; Upload_Path::resolve() then keeps realpath() inside uploads, which also
+	 * refuses a symbolic link that leads out.
 	 *
 	 * @param string $relative Path relative to the uploads folder, from a link.
 	 * @return array{path: string|null, reason: string|null} reason null, missing, outside_uploads or not_pdf_extension.
@@ -369,7 +357,7 @@ final class Url_Mapper {
 	}
 
 	/**
-	 * The PDF attachment stored at a path relative to uploads, through attachment_url_to_postid().
+	 * The PDF attachment stored at a path relative to uploads.
 	 *
 	 * @param string $relative Path relative to the uploads folder.
 	 * @return int Attachment ID, or 0.
@@ -429,7 +417,7 @@ final class Url_Mapper {
 	}
 
 	/**
-	 * A decoded path encoded again segment by segment, for a URL that can be printed and opened.
+	 * A decoded path encoded again segment by segment, so it can be printed and opened.
 	 *
 	 * @param string $path Decoded path.
 	 * @return string

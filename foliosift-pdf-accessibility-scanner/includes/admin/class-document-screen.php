@@ -24,13 +24,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * One document: its facts, each signal with what it means and how to improve it, where it is
- * used, the two exception checklists with the staff questions, the suggestion, the decision and
- * status form, and the notes and history (blueprint section 11.4).
+ * One document: facts, signals, where it is used, the exception checklists and staff questions,
+ * the suggestion, the decision form, notes and history.
  *
- * Every block of quoted rule text and every checklist starts with "Quoted for information. Not
- * legal advice." (section 2.5). The suggestion is shown as advice; the decision form shows what
- * staff recorded, and the "Record this suggestion as our decision" control only fills that form.
+ * The suggestion is advice only; "Record this suggestion as our decision" just fills the form.
  */
 final class Document_Screen {
 
@@ -528,7 +525,7 @@ final class Document_Screen {
 					$links[]   = array( $edit_menu, __( 'Edit', 'foliosift-pdf-accessibility-scanner' ), $place );
 				}
 			} else {
-				// A site that widens softglaze_pdft_capability can give the screen to people who may not read every post, such as other users' drafts and private posts.
+				// A widened softglaze_pdft_capability can reach people who may not read every post (drafts, private posts).
 				$readable = current_user_can( 'read_post', $post->ID );
 				if ( ! $readable ) {
 					$place = __( '(title not shown: you cannot view this item)', 'foliosift-pdf-accessibility-scanner' );
@@ -799,8 +796,8 @@ final class Document_Screen {
 	}
 
 	/**
-	 * The suggestion with its reasons, hints and priority, and the per-file control that fills the
-	 * decision form with it (blueprint section 8.6). The control sits under the checklists.
+	 * The suggestion with its reasons, hints and priority, and the control that fills the decision
+	 * form with it.
 	 *
 	 * @param array<string, string|null> $row        Document row.
 	 * @param array<string, mixed>       $evaluation From Suggestions::evaluate().
@@ -916,7 +913,7 @@ final class Document_Screen {
 		$basis    = $prefill ? (string) $evaluation['basis'] : (string) $row['triage_basis'];
 		$assignee = absint( $row['assignee'] );
 		$users    = Triage::assignable_users();
-		// An assignee missing from the list (another role now, or past ASSIGNEE_LIMIT) still gets a selected choice: otherwise the browser posts "Nobody" and saving any other field unassigns the file.
+		// Keep an assignee missing from the list selected, or saving any other field would post "Nobody" and unassign the file.
 		$listed = 0 === $assignee;
 		foreach ( $users as $user ) {
 			$listed = $listed || (int) $user->ID === $assignee;
@@ -1159,7 +1156,7 @@ final class Document_Screen {
 	}
 
 	/**
-	 * Extra links that other code adds to the detail view (blueprint section 18; none in 1.0).
+	 * Extra links that other code adds to the detail view (none by default).
 	 *
 	 * @param array<string, string|null> $row Document row.
 	 * @return void
@@ -1200,7 +1197,7 @@ final class Document_Screen {
 	 * @return void
 	 */
 	private static function render_notice( $section ) {
-		// Read-only view state: the key only chooses which sentence is shown after the redirect, so it carries no nonce; it is allow-listed below.
+		// Read-only view state: it only picks the sentence shown after the redirect, so no nonce; allow-listed below.
 		$notice = isset( $_GET['softglaze_pdft_notice'] ) ? sanitize_key( wp_unslash( $_GET['softglaze_pdft_notice'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 		if ( ! isset( self::NOTICES[ $section ] ) || ! in_array( $notice, self::NOTICES[ $section ], true ) ) {
 			return;

@@ -13,26 +13,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Reads a local file in bounded pieces and measures its runs of consecutive comments.
+ * Measures runs of consecutive PDF comments and counts objects, reading the file in bounded pieces.
  *
- * The bundled parser (smalot/pdfparser 2.13.1, RawDataParser::getRawObject()) skips a comment by
- * calling itself once more, so every comment of a run adds a call to PHP's stack, about 450 bytes
- * each on PHP 7.4 and 8.3 (measured in Phase 7a). A file made of a long run of comments, such as
- * fixture F30 with two million of them, exhausts any memory limit whatever its size, and its
- * nesting limit does not count comments. This scan follows the parser's own rule: a comment runs
- * from `%` to the next carriage return or line feed, and PDF whitespace between two comments keeps
- * the run going. Comments inside an object stream never reach that code, so the raw bytes are all
- * that matter.
- *
- * The same pass counts the file's objects. The parser builds a PHP object for every PDF object,
- * about 2 to 3 KB each (measured in Phase 7b), so a file of many small objects needs far more
- * memory than its size suggests: 40,000 pages kept in compressed object streams fit in 0.4 MB and
- * take 110 MB to parse. Objects inside an object stream are compressed and cannot be seen in the
- * raw bytes, but the cross-reference `/Size` (trailer or cross-reference stream) counts them, so
- * the count is the larger of the object headers seen and the largest `/Size`.
- *
- * Callers pass a path they already resolved inside the uploads folder; nothing here takes a path
- * from a request. The file is never included or run.
+ * The parser skips each comment of a run with one more recursive call and its nesting limit does
+ * not count comments, so a long run exhausts memory whatever the file size. Each object also
+ * costs a PHP object at parse time, so a file of many small objects needs far more memory than
+ * its size suggests. Callers pass a path already resolved inside uploads.
  */
 final class Comment_Scan {
 
@@ -47,14 +33,13 @@ final class Comment_Scan {
 	const WHITESPACE = "\x00\x09\x0A\x0C\x0D\x20";
 
 	/**
-	 * An object header: a digit (the generation number), PDF whitespace, then the keyword `obj`
-	 * not followed by a letter, digit or underscore. Bounded, so a match is shorter than CARRY.
+	 * An object header: a digit, PDF whitespace, then `obj` not followed by a word character.
+	 * Bounded, so a match is shorter than CARRY.
 	 */
 	const OBJECT_HEADER = '/[0-9][\x00\x09\x0A\x0C\x0D\x20]{1,16}obj(?![A-Za-z0-9_])/';
 
 	/**
-	 * Bytes of the previous read kept in front of the next one, so a header or a `/Size` cut by a
-	 * read is still found (both patterns are shorter than this).
+	 * Bytes of the previous read kept in front of the next one, so a match cut by a read is found.
 	 */
 	const CARRY = 48;
 
@@ -77,11 +62,9 @@ final class Comment_Scan {
 	/**
 	 * Scans one file.
 	 *
-	 * `longest_run` is the longest run of consecutive comments; `stacked` counts every comment of
-	 * a run after its first, the calls that pile up on the parser's stack while a run is read;
-	 * `comments` counts all comments; `objects` is the larger of the object headers in the raw
-	 * bytes and the largest cross-reference `/Size`; `stopped` is true when a run passed
-	 * `$max_run` and the scan ended there (the counts then cover the file up to that point).
+	 * `stacked` counts every comment of a run after its first (the calls that pile up on the
+	 * parser's stack); `objects` is the larger of the object headers seen and the largest `/Size`;
+	 * `stopped` is true when a run passed `$max_run` and the scan ended there.
 	 *
 	 * @param string $path    Absolute path, already contained inside the uploads folder.
 	 * @param int    $max_run Longest run allowed; the scan stops at the first comment past it.
@@ -115,7 +98,7 @@ final class Comment_Scan {
 		$carry      = '';
 
 		for ( $offset = 0; $offset < $size; $offset += $this->chunk_bytes ) {
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- bounded read (offset and length) of a local file inside uploads; plain paths only, so no URL can reach it.
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- bounded read of a local file inside uploads; plain paths only.
 			$chunk = file_get_contents( $path, false, null, $offset, $this->chunk_bytes );
 			if ( false === $chunk ) {
 				return null;
@@ -179,9 +162,8 @@ final class Comment_Scan {
 	}
 
 	/**
-	 * The largest whole number right after a `/Size` key in a piece of the file. A `/Size` array
-	 * (as in a sampled function) has no number right after the key and is skipped; a digit
-	 * touching the key would be part of another name (`/Size7`).
+	 * The largest whole number right after a `/Size` key. A `/Size` array is skipped, and a digit
+	 * touching the key would belong to another name (`/Size7`).
 	 *
 	 * @param string $text Bytes.
 	 * @return int

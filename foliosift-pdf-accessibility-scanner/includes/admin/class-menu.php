@@ -15,8 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Registers the admin page, routes its tabs and the document detail view, and loads its assets
- * on that page only.
+ * Registers the admin page, routes its tabs and the detail view, and loads its assets there only.
  */
 final class Menu {
 
@@ -114,8 +113,8 @@ final class Menu {
 	/**
 	 * Hooks the menu, the asset loader and the per-page Screen Option.
 	 *
-	 * The Screen Option filter is added here, before admin_init: core saves Screen Options in
-	 * set_screen_options(), which wp-admin/admin.php calls before admin_init.
+	 * The Screen Option filter is added before admin_init, because core saves Screen Options in
+	 * set_screen_options(), which runs earlier.
 	 *
 	 * @return void
 	 */
@@ -147,8 +146,8 @@ final class Menu {
 	}
 
 	/**
-	 * Runs on load-{hook} of our screen, before any output: what the shown tab needs from
-	 * WordPress before the page header is printed (settings fields, Screen Options, list columns).
+	 * Runs on load-{hook} of our screen, before output: settings fields, Screen Options and list
+	 * columns the shown tab needs.
 	 *
 	 * @return void
 	 */
@@ -166,8 +165,7 @@ final class Menu {
 	}
 
 	/**
-	 * Loads the stylesheet on this plugin's screen and nowhere else, and the scan script on its
-	 * Overview tab only.
+	 * Loads the stylesheet on this plugin's screen only, and the script where it is used.
 	 *
 	 * @param string $hook_suffix The current admin page's hook suffix.
 	 * @return void
@@ -261,12 +259,9 @@ final class Menu {
 		/**
 		 * Filters the extra tabs of Media > PDF Accessibility.
 		 *
-		 * Inert in 1.0: the plugin adds no callback. Each entry adds one tab after About. The key is
-		 * the tab's value in the address (`tab=<key>`, passed through sanitize_key()), `label` the
-		 * text of the tab (escaped when printed) and `callback` prints the tab's content between
-		 * the tabs bar and the footer, after the screen has checked the plugin capability. The
-		 * built-in tabs cannot be removed, renamed or replaced; an entry with a built-in key, an
-		 * empty label or no callable callback is ignored.
+		 * Each entry adds a tab after About: the key is the `tab` URL value, `label` the tab text and
+		 * `callback` prints its content after the capability check. Entries with a built-in key, an
+		 * empty label or a callback that is not callable are ignored.
 		 *
 		 * @param array<string, array{label: string, callback: callable}> $tabs Extra tabs. Default empty.
 		 */
@@ -313,7 +308,7 @@ final class Menu {
 	 * @return string A key of TABS, or of extra_tabs().
 	 */
 	public static function current_tab() {
-		// Read-only view state: the tab only chooses what is shown and changes nothing, so it carries no nonce; the value is allow-listed below.
+		// Read-only view state: the tab only chooses what is shown, so no nonce; allow-listed below.
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 
 		$key = array_search( $tab, self::TABS, true );
@@ -330,7 +325,7 @@ final class Menu {
 	 * @return string
 	 */
 	public static function current_view() {
-		// Read-only view state: the view only chooses what is shown, so it carries no nonce; the value is allow-listed below.
+		// Read-only view state: the view only chooses what is shown, so no nonce; allow-listed below.
 		$view = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 
 		return in_array( $view, array( 'document', 'bulk' ), true ) ? $view : '';
@@ -343,7 +338,7 @@ final class Menu {
 	 * @return bool
 	 */
 	public static function wants_prefill() {
-		// Read-only view state: it only pre-selects form controls and saves nothing, so it carries no nonce; the value is allow-listed.
+		// Read-only view state: it only pre-selects form controls and saves nothing, so no nonce.
 		$prefill = isset( $_GET['prefill'] ) ? sanitize_key( wp_unslash( $_GET['prefill'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 
 		return 'suggestion' === $prefill;
@@ -355,7 +350,7 @@ final class Menu {
 	 * @return int 0 when none.
 	 */
 	public static function current_document_id() {
-		// Read-only view state: the ID only chooses which document is shown, so it carries no nonce; the screen checks that the row exists.
+		// Read-only view state: the ID only chooses the document shown, so no nonce; the row is checked.
 		return isset( $_GET['id'] ) ? absint( wp_unslash( $_GET['id'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, absint.
 	}
 
@@ -415,7 +410,7 @@ final class Menu {
 			'documents',
 			array_merge(
 				Document_Query::view_args( $view ),
-				// The selection is not named `ids`: core lists that key in wp_removable_query_args(), so wp-admin would drop it from the address bar and a reload would show no files.
+				// Not named `ids`: core removes that key from the address bar (wp_removable_query_args()).
 				array(
 					'view'      => 'bulk',
 					'bulk'      => sanitize_key( $kind ),
@@ -439,8 +434,7 @@ final class Menu {
 	 * Prints the tabs bar.
 	 *
 	 * @param string $current Key of the tab being shown.
-	 * @param bool   $exact   False when a page inside the tab is shown (the detail view): the tab
-	 *                        is marked as the current section, not as the current page.
+	 * @param bool   $exact   False inside a tab (the detail view): marks the current section, not page.
 	 * @return void
 	 */
 	public static function render_tabs( $current, $exact = true ) {
@@ -467,10 +461,10 @@ final class Menu {
 	}
 
 	/**
-	 * Prints the not-legal-advice footer that every Foliosift screen carries (blueprint section 2.5).
+	 * Prints the not-legal-advice footer of every Foliosift screen.
 	 *
-	 * A div rather than a footer element: inside the main landmark of wp-admin, a footer
-	 * element is exposed as a second contentinfo landmark (axe landmark-contentinfo-is-top-level).
+	 * A div, not a footer element: inside wp-admin's main landmark a footer element becomes a
+	 * second contentinfo landmark.
 	 *
 	 * @return void
 	 */
@@ -501,7 +495,7 @@ final class Menu {
 	}
 
 	/**
-	 * Prints the sentence that goes under every signal summary (blueprint section 2.5).
+	 * Prints the sentence that goes under every signal summary.
 	 *
 	 * @return void
 	 */

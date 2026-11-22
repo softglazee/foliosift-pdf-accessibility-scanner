@@ -12,14 +12,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Turns the runner's state and the documents table's counts into the plain values and the
- * translated sentences that the screen prints and admin.js updates. One place, so the page as
- * first printed and the page as updated by the script always say the same thing.
+ * Turns the runner state and the table counts into the values and sentences the screen prints
+ * and admin.js updates, so the first page and its updates always say the same thing.
  */
 final class Scan_Status {
 
 	/**
-	 * Cache of the Overview counts (blueprint section 10.3); cleared after every tick and upload.
+	 * Cache of the Overview counts; cleared after every tick and upload.
 	 */
 	const TOTALS_TRANSIENT = 'softglaze_pdft_overview_counts';
 
@@ -39,12 +38,11 @@ final class Scan_Status {
 	const SOURCES = array( 'media', 'linked_local', 'outside_uploads', 'external' );
 
 	/**
-	 * Row counts for the Overview cards: PDFs found (rows not marked missing) in total and per
-	 * source, rows per scan status, the signal counts, how the files are used, and the first
-	 * files that could not be read.
+	 * Counts for the Overview cards: PDFs found (not missing) in total and per source, scan
+	 * statuses, signals, usage and the first files that could not be read.
 	 *
-	 * The cache holds numbers and stored codes only; the list's sentences are built on every
-	 * read, in the language of the person viewing.
+	 * The cache holds numbers and stored codes only; sentences are built on each read, in the
+	 * viewer's language.
 	 *
 	 * @return array{found: int, sources: array<string, int>, statuses: array<string, int>, signals: array<string, int>, usage: array<string, int>, suggestions: array<string, int>, decisions: array<string, int>, unreadable: array<int, array<string, string>>}
 	 */
@@ -113,9 +111,8 @@ final class Scan_Status {
 	}
 
 	/**
-	 * The first files that could not be read, as plain values for the screen and admin.js: file
-	 * name, status label, reason and the attachment's edit link. Values are not escaped here;
-	 * PHP escapes them when it prints them and admin.js sets them as text.
+	 * The first files that could not be read, as plain values: name, status label, reason and
+	 * edit link. Not escaped here; PHP escapes them at output and admin.js sets them as text.
 	 *
 	 * @param array<int, array<string, string|null>> $rows Rows from Repository::rows_in_statuses().
 	 * @return array<int, array{name: string, status: string, reason: string, edit_url: string}>
@@ -140,9 +137,8 @@ final class Scan_Status {
 	}
 
 	/**
-	 * The plain-language text of a stored code (blueprint section 5.5). The code is what is
-	 * stored; this text is rendered at output, so a translation or a changed limit shows at once.
-	 * A comma-separated list (notes of an analysed file) gives the text of its first known code.
+	 * The plain-language text of a stored code, built at output so a translation or a changed
+	 * limit shows at once. For a comma-separated list, the text of its first known code.
 	 *
 	 * @param string $code   Code from scan_error.
 	 * @param string $status Scan status of the row, for the codes whose text depends on it.

@@ -19,9 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * GET reads the scan; POST changes it (start, pause, resume) or runs one batch (tick).
  *
- * Both need the plugin capability. With cookie authentication, which the Overview screen uses,
- * core's rest_cookie_check_errors() treats a request without a valid X-WP-Nonce as logged out,
- * so the capability check fails for it too.
+ * Both need the plugin capability; with cookie auth a request without a valid X-WP-Nonce is logged out.
  */
 final class Scan_Controller {
 
@@ -96,7 +94,7 @@ final class Scan_Controller {
 	 * @return \WP_REST_Response
 	 */
 	public static function get_scan() {
-		// Creates this site's tables if a network-activated site has had no admin request yet, so the counts query cannot fail.
+		// Installs this site's tables if a network site has had no admin request yet.
 		Installer::maybe_install();
 
 		return rest_ensure_response( self::payload( 'state', Queue_Runner::get_state() ) );
