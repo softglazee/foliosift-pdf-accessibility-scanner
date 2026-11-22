@@ -9,6 +9,7 @@ namespace SoftGlaze\PdfTriage\Admin;
 
 use SoftGlaze\PdfTriage\Classifier;
 use SoftGlaze\PdfTriage\Document_Query;
+use SoftGlaze\PdfTriage\Export\Csv_Exporter;
 use SoftGlaze\PdfTriage\Plugin;
 use SoftGlaze\PdfTriage\Requirements;
 use SoftGlaze\PdfTriage\Scan_Status;
@@ -137,13 +138,13 @@ final class Documents_Screen {
 	}
 
 	/**
-	 * The filter form: search and every filter that has data before Phase 5, each with a
-	 * visible label.
+	 * The list filters that choose one value from a list, in the order the filter form shows
+	 * them, with their labels; the cut-off filter only while a rule profile with a cut-off is set.
+	 * The Export tab names the filters of an export with the same words.
 	 *
-	 * @param array<string, mixed> $args Sanitized view state.
-	 * @return void
+	 * @return array<string, array{label: string, any: string, options: array<string, string>}>
 	 */
-	private function render_filters( array $args ) {
+	public static function filter_choices() {
 		$signals = array(
 			'untagged'       => __( 'Untagged', 'foliosift-pdf-accessibility-scanner' ),
 			'partly_tagged'  => __( 'Partly tagged', 'foliosift-pdf-accessibility-scanner' ),
@@ -187,8 +188,74 @@ final class Documents_Screen {
 		foreach ( Triage::assignable_users() as $user ) {
 			$assignees[ (string) $user->ID ] = (string) $user->display_name;
 		}
+
+		$choices = array(
+			'signal'      => array(
+				'label'   => __( 'Signal', 'foliosift-pdf-accessibility-scanner' ),
+				'any'     => __( 'Any signal', 'foliosift-pdf-accessibility-scanner' ),
+				'options' => $signals,
+			),
+			'used'        => array(
+				'label'   => __( 'Where it is used', 'foliosift-pdf-accessibility-scanner' ),
+				'any'     => __( 'Anywhere or nowhere', 'foliosift-pdf-accessibility-scanner' ),
+				'options' => $used,
+			),
+			'source'      => array(
+				'label'   => __( 'Where the file is', 'foliosift-pdf-accessibility-scanner' ),
+				'any'     => __( 'Any place', 'foliosift-pdf-accessibility-scanner' ),
+				'options' => $sources,
+			),
+			'scan_status' => array(
+				'label'   => __( 'Analysis status', 'foliosift-pdf-accessibility-scanner' ),
+				'any'     => __( 'Any status', 'foliosift-pdf-accessibility-scanner' ),
+				'options' => $statuses,
+			),
+			'suggestion'  => array(
+				'label'   => __( 'Suggestion', 'foliosift-pdf-accessibility-scanner' ),
+				'any'     => __( 'Any suggestion', 'foliosift-pdf-accessibility-scanner' ),
+				'options' => $suggestions,
+			),
+			'decision'    => array(
+				'label'   => __( 'Decision', 'foliosift-pdf-accessibility-scanner' ),
+				'any'     => __( 'Any decision', 'foliosift-pdf-accessibility-scanner' ),
+				'options' => $decisions,
+			),
+			'workflow'    => array(
+				'label'   => __( 'Status', 'foliosift-pdf-accessibility-scanner' ),
+				'any'     => __( 'Any status', 'foliosift-pdf-accessibility-scanner' ),
+				'options' => $workflow,
+			),
+			'assignee'    => array(
+				'label'   => __( 'Assigned to', 'foliosift-pdf-accessibility-scanner' ),
+				'any'     => __( 'Anyone or nobody', 'foliosift-pdf-accessibility-scanner' ),
+				'options' => $assignees,
+			),
+		);
+
 		$cutoff = Document_Query::cutoff_gmt();
-		$keep   = array_intersect_key( Document_Query::view_args( $args ), array_flip( array( 'orderby', 'order' ) ) );
+		if ( '' !== $cutoff ) {
+			$choices['cutoff'] = array(
+				/* translators: %s: cut-off date of the rule profile. */
+				'label'   => sprintf( __( 'Posted before or after %s', 'foliosift-pdf-accessibility-scanner' ), Signal_Badges::date_text( $cutoff ) ),
+				'any'     => __( 'Any date', 'foliosift-pdf-accessibility-scanner' ),
+				'options' => array(
+					'before' => __( 'Before the cut-off', 'foliosift-pdf-accessibility-scanner' ),
+					'after'  => __( 'On or after the cut-off', 'foliosift-pdf-accessibility-scanner' ),
+				),
+			);
+		}
+
+		return $choices;
+	}
+
+	/**
+	 * The filter form: search and every filter, each with a visible label.
+	 *
+	 * @param array<string, mixed> $args Sanitized view state.
+	 * @return void
+	 */
+	private function render_filters( array $args ) {
+		$keep = array_intersect_key( Document_Query::view_args( $args ), array_flip( array( 'orderby', 'order' ) ) );
 		?>
 		<form method="get" action="<?php echo esc_url( admin_url( 'upload.php' ) ); ?>" class="softglaze-pdft-filters" role="search" aria-labelledby="softglaze-pdft-filters-title">
 			<input type="hidden" name="page" value="<?php echo esc_attr( Menu::SLUG ); ?>" />
@@ -201,26 +268,8 @@ final class Documents_Screen {
 					<input type="search" id="softglaze-pdft-search" name="s" value="<?php echo esc_attr( $args['s'] ); ?>" maxlength="<?php echo esc_attr( (string) Document_Query::SEARCH_LENGTH ); ?>" />
 				</p>
 				<?php
-				self::select( 'signal', __( 'Signal', 'foliosift-pdf-accessibility-scanner' ), __( 'Any signal', 'foliosift-pdf-accessibility-scanner' ), $signals, $args['signal'] );
-				self::select( 'used', __( 'Where it is used', 'foliosift-pdf-accessibility-scanner' ), __( 'Anywhere or nowhere', 'foliosift-pdf-accessibility-scanner' ), $used, $args['used'] );
-				self::select( 'source', __( 'Where the file is', 'foliosift-pdf-accessibility-scanner' ), __( 'Any place', 'foliosift-pdf-accessibility-scanner' ), $sources, $args['source'] );
-				self::select( 'scan_status', __( 'Analysis status', 'foliosift-pdf-accessibility-scanner' ), __( 'Any status', 'foliosift-pdf-accessibility-scanner' ), $statuses, $args['scan_status'] );
-				self::select( 'suggestion', __( 'Suggestion', 'foliosift-pdf-accessibility-scanner' ), __( 'Any suggestion', 'foliosift-pdf-accessibility-scanner' ), $suggestions, $args['suggestion'] );
-				self::select( 'decision', __( 'Decision', 'foliosift-pdf-accessibility-scanner' ), __( 'Any decision', 'foliosift-pdf-accessibility-scanner' ), $decisions, $args['decision'] );
-				self::select( 'workflow', __( 'Status', 'foliosift-pdf-accessibility-scanner' ), __( 'Any status', 'foliosift-pdf-accessibility-scanner' ), $workflow, $args['workflow'] );
-				self::select( 'assignee', __( 'Assigned to', 'foliosift-pdf-accessibility-scanner' ), __( 'Anyone or nobody', 'foliosift-pdf-accessibility-scanner' ), $assignees, $args['assignee'] );
-				if ( '' !== $cutoff ) {
-					self::select(
-						'cutoff',
-						/* translators: %s: cut-off date of the rule profile. */
-						sprintf( __( 'Posted before or after %s', 'foliosift-pdf-accessibility-scanner' ), Signal_Badges::date_text( $cutoff ) ),
-						__( 'Any date', 'foliosift-pdf-accessibility-scanner' ),
-						array(
-							'before' => __( 'Before the cut-off', 'foliosift-pdf-accessibility-scanner' ),
-							'after'  => __( 'On or after the cut-off', 'foliosift-pdf-accessibility-scanner' ),
-						),
-						$args['cutoff']
-					);
+				foreach ( self::filter_choices() as $name => $choice ) {
+					self::select( $name, $choice['label'], $choice['any'], $choice['options'], $args[ $name ] );
 				}
 				?>
 				<p class="softglaze-pdft-filter softglaze-pdft-filter-check">
@@ -253,6 +302,7 @@ final class Documents_Screen {
 					);
 					?>
 				</span>
+				<a class="softglaze-pdft-export-link" href="<?php echo esc_url( Menu::tab_url( 'export', Csv_Exporter::filter_args( $args ) ) ); ?>"><?php esc_html_e( 'Export this view as CSV', 'foliosift-pdf-accessibility-scanner' ); ?></a>
 			</p>
 			<p class="description"><?php esc_html_e( 'The posted date is the upload date of a Media Library file, or the date Foliosift first found a linked file.', 'foliosift-pdf-accessibility-scanner' ); ?></p>
 		</form>

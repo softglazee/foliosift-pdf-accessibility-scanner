@@ -63,7 +63,8 @@ final class Plugin {
 	 *
 	 * Front-end pages get no output: only the setting's registration (so that update_option() is
 	 * validated wherever it runs), the new-site install hook, the REST route, the cron callbacks,
-	 * the upload hook and the content-save hooks of link discovery, none of which prints anything.
+	 * the upload hook, the content-save hooks of link discovery and the export link's
+	 * admin_post_ hook (which only wp-admin/admin-post.php fires), none of which prints anything.
 	 *
 	 * @return void
 	 */
@@ -79,11 +80,24 @@ final class Plugin {
 		Media_Discovery::register_hooks();
 		Link_Discovery::register_hooks();
 		Rest\Scan_Controller::register_hooks();
+		Export\Csv_Exporter::register_hooks();
+		self::register_cli();
 
 		if ( is_admin() ) {
 			( new Admin\Menu() )->register();
 			Admin\Actions::register_hooks();
 			Admin\Media_Integration::register_hooks();
+		}
+	}
+
+	/**
+	 * Registers `wp softglaze-pdft` when WP-CLI runs, and only then (blueprint section 14).
+	 *
+	 * @return void
+	 */
+	public static function register_cli() {
+		if ( defined( 'WP_CLI' ) && WP_CLI && class_exists( '\WP_CLI' ) ) {
+			Cli\Command::register();
 		}
 	}
 

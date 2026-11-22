@@ -50,6 +50,12 @@ final class Pdf_Analyser {
 	const MEMORY_OVERHEAD = 33554432;
 
 	/**
+	 * Ceiling of the headroom check when PHP has no memory limit and WordPress names none either:
+	 * 256 MB, core's own default for WP_MAX_MEMORY_LIMIT.
+	 */
+	const DEFAULT_CEILING = 268435456;
+
+	/**
 	 * Largest file parsed, in bytes.
 	 *
 	 * @var int
@@ -78,27 +84,38 @@ final class Pdf_Analyser {
 	private $decode_limit;
 
 	/**
+	 * Ceiling of the headroom check while PHP has no memory limit, in bytes; 0 for unlimited_ceiling().
+	 *
+	 * @var int
+	 */
+	private $memory_ceiling;
+
+	/**
 	 * Sets the limits.
 	 *
-	 * @param int   $max_bytes     Largest file parsed, in bytes.
-	 * @param int   $sample_pages  Pages read for the text layer (1-20).
-	 * @param float $memory_factor Memory per byte of file.
-	 * @param int   $decode_limit  Most bytes one stream may decode to.
+	 * @param int   $max_bytes      Largest file parsed, in bytes.
+	 * @param int   $sample_pages   Pages read for the text layer (1-20).
+	 * @param float $memory_factor  Memory per byte of file.
+	 * @param int   $decode_limit   Most bytes one stream may decode to.
+	 * @param int   $memory_ceiling Memory the headroom check allows when PHP has no memory limit, in
+	 *                              bytes; 0 for unlimited_ceiling() (WP-CLI --max-memory sets it).
 	 */
-	public function __construct( $max_bytes, $sample_pages = 5, $memory_factor = self::MEMORY_FACTOR, $decode_limit = self::DECODE_LIMIT ) {
-		$this->max_bytes     = max( 1, (int) $max_bytes );
-		$this->sample_pages  = min( 20, max( 1, (int) $sample_pages ) );
-		$this->memory_factor = max( 0.0, (float) $memory_factor );
-		$this->decode_limit  = max( 1048576, (int) $decode_limit );
+	public function __construct( $max_bytes, $sample_pages = 5, $memory_factor = self::MEMORY_FACTOR, $decode_limit = self::DECODE_LIMIT, $memory_ceiling = 0 ) {
+		$this->max_bytes      = max( 1, (int) $max_bytes );
+		$this->sample_pages   = min( 20, max( 1, (int) $sample_pages ) );
+		$this->memory_factor  = max( 0.0, (float) $memory_factor );
+		$this->decode_limit   = max( 1048576, (int) $decode_limit );
+		$this->memory_ceiling = max( 0, (int) $memory_ceiling );
 	}
 
 	/**
 	 * An analyser with the site's settings and filters.
 	 *
-	 * @param int|null $max_mb Size cap for this run in MB instead of the max_parse_mb setting (WP-CLI --max-mb, Phase 6a).
+	 * @param int|null $max_mb     Size cap for this run in MB instead of the max_parse_mb setting (WP-CLI --max-mb).
+	 * @param int|null $ceiling_mb Memory ceiling for this run in MB while PHP has no memory limit (WP-CLI --max-memory).
 	 * @return self
 	 */
-	public static function from_settings( $max_mb = null ) {
+	public static function from_settings( $max_mb = null, $ceiling_mb = null ) {
 		$max_mb = null === $max_mb ? (int) Settings::get( 'max_parse_mb' ) : absint( $max_mb );
 
 		/**
@@ -116,7 +133,9 @@ final class Pdf_Analyser {
 		 */
 		$decode_limit = (int) apply_filters( 'softglaze_pdft_decode_limit', self::DECODE_LIMIT );
 
-		return new self( $max_bytes, (int) Settings::get( 'sample_pages' ), self::MEMORY_FACTOR, $decode_limit );
+		$ceiling = null === $ceiling_mb ? 0 : absint( $ceiling_mb ) * MB_IN_BYTES;
+
+		return new self( $max_bytes, (int) Settings::get( 'sample_pages' ), self::MEMORY_FACTOR, $decode_limit, $ceiling );
 	}
 
 	/**
@@ -149,17 +168,64 @@ final class Pdf_Analyser {
 	/**
 	 * Memory still free under the limit in force now, after any wp_raise_memory_limit() call
 	 * the batch made; that call returns false on hosts that forbid changing the limit, so its
-	 * hoped-for value is never used. PHP_INT_MAX when the limit is -1 (unlimited).
+	 * hoped-for value is never used.
+	 *
+	 * When PHP has no memory limit (-1), the check uses the ceiling instead. WP-CLI sets -1 for
+	 * every command after WordPress loads, and plugin code may not set a limit back, so without
+	 * a ceiling a WP-CLI scan would read any file whatever memory it takes (F30 used 7,251 MB).
+	 *
+	 * @return int Bytes; negative when the process already uses more than the limit or ceiling.
+	 */
+	public function memory_available() {
+		$limit = self::limit_in_force();
+		if ( $limit < 0 ) {
+			$limit = $this->ceiling();
+		}
+		return $limit - memory_get_usage();
+	}
+
+	/**
+	 * The ceiling this analyser applies while PHP has no memory limit, in bytes.
 	 *
 	 * @return int
 	 */
-	public static function memory_available() {
+	public function ceiling() {
+		return $this->memory_ceiling > 0 ? $this->memory_ceiling : self::unlimited_ceiling();
+	}
+
+	/**
+	 * Whether PHP runs without a memory limit right now (memory_limit -1, as under WP-CLI).
+	 *
+	 * @return bool
+	 */
+	public static function limit_is_unlimited() {
+		return self::limit_in_force() < 0;
+	}
+
+	/**
+	 * The default ceiling while PHP has no memory limit: the limit a web batch raises to,
+	 * WP_MAX_MEMORY_LIMIT through the filter wp_raise_memory_limit( 'softglaze_pdft' ) applies,
+	 * so a WP-CLI scan reads the files a web batch would; DEFAULT_CEILING when that is unlimited
+	 * too.
+	 *
+	 * @return int Bytes.
+	 */
+	public static function unlimited_ceiling() {
+		/** This filter is documented in wp-includes/functions.php */
+		$limit = apply_filters( 'softglaze_pdft_memory_limit', WP_MAX_MEMORY_LIMIT );
+		$bytes = wp_convert_hr_to_bytes( is_scalar( $limit ) ? (string) $limit : '' );
+
+		return $bytes > 0 ? $bytes : self::DEFAULT_CEILING;
+	}
+
+	/**
+	 * The memory limit in force, in bytes; -1 when unlimited.
+	 *
+	 * @return int
+	 */
+	private static function limit_in_force() {
 		$limit = wp_convert_hr_to_bytes( (string) ini_get( 'memory_limit' ) );
-		// TODO(Phase 6a): WP-CLI sets memory_limit to -1 for every command (WP_CLI\Runner), so under WP-CLI every file passes here; F30 took 7,251 MB that way on sgl-p4-wp. Decide a ceiling for the CLI scan with that command.
-		if ( $limit < 0 ) {
-			return PHP_INT_MAX;
-		}
-		return $limit - memory_get_usage();
+		return $limit < 0 ? -1 : $limit;
 	}
 
 	/**
@@ -202,7 +268,8 @@ final class Pdf_Analyser {
 		if ( (int) $quick['file_size'] > $this->max_bytes ) {
 			return self::outcome( $result, 'too_large', 'too_large' );
 		}
-		if ( $this->memory_needed( (int) $quick['file_size'] ) > self::memory_available() ) {
+		// TODO(Phase 7a): a file whose parse needs memory out of proportion to its size (F30, consecutive comments) passes this estimate; the pre-parse guard of the security phase closes that, under WP-CLI too.
+		if ( $this->memory_needed( (int) $quick['file_size'] ) > $this->memory_available() ) {
 			return self::outcome( $result, 'deferred_memory', 'memory' );
 		}
 		if ( is_callable( $before_parse ) && false === call_user_func( $before_parse, $quick ) ) {

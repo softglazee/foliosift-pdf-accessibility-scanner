@@ -213,6 +213,13 @@ final class Queue_Runner {
 	private $suggestions;
 
 	/**
+	 * Files one analyse unit reads in this run (WP-CLI --batch); 0 for the batch_size setting.
+	 *
+	 * @var int
+	 */
+	private $batch_size = 0;
+
+	/**
 	 * Sets the discovery services, the clock, the analysis, the memory raise and the suggestions.
 	 *
 	 * @param Media_Discovery|null   $discovery    Discovery to run; a new one when null.
@@ -628,6 +635,26 @@ final class Queue_Runner {
 	}
 
 	/**
+	 * Sets the files one analyse unit reads for this runner only, without changing the setting.
+	 *
+	 * @param int $files 1 to 100; 0 goes back to the batch_size setting.
+	 * @return void
+	 */
+	public function set_batch_size( $files ) {
+		$files            = absint( $files );
+		$this->batch_size = $files > 0 ? min( 100, $files ) : 0;
+	}
+
+	/**
+	 * Files one analyse unit reads: the run's own size, else the batch_size setting.
+	 *
+	 * @return int
+	 */
+	private function batch_size() {
+		return $this->batch_size > 0 ? $this->batch_size : max( 1, (int) Settings::get( 'batch_size' ) );
+	}
+
+	/**
 	 * Takes the lock: a prepared INSERT IGNORE, or the takeover of an expired lock by a
 	 * conditional UPDATE. Either one must change exactly one row.
 	 *
@@ -767,7 +794,7 @@ final class Queue_Runner {
 			register_shutdown_function( array( $this, 'on_shutdown' ) );
 			$this->shutdown_registered = true;
 		}
-		// The return value is not used: the headroom check reads the limit in force (Pdf_Analyser::memory_available()).
+		// The return value is not used: the headroom check reads the limit in force (Pdf_Analyser::memory_available(), with its ceiling while the limit is -1).
 		call_user_func( $this->raise_memory );
 		$this->reserve = str_repeat( ' ', self::RESERVE_BYTES );
 	}
@@ -948,7 +975,7 @@ final class Queue_Runner {
 					$change['step']               = 'files';
 					$change['set']['queue_total'] = $this->begin_analysis( $state['mode'] );
 				}
-				$work                         = $this->analyse_rows( $state['cursor']['document'], max( 1, (int) Settings::get( 'batch_size' ) ), array( 'queued' ) );
+				$work                         = $this->analyse_rows( $state['cursor']['document'], $this->batch_size(), array( 'queued' ) );
 				$change['cursor']['document'] = $work['cursor'];
 				$change['add']                = $work['add'];
 				if ( $work['done'] ) {
@@ -1002,7 +1029,7 @@ final class Queue_Runner {
 				}
 				// One more pass before the run ends: files deferred for memory get their retry, and files queued behind the cursor (requeued after a stop, or uploaded during the run) are read.
 				if ( 'recompute' !== $state['mode'] && Requirements::analysis_available() ) {
-					$work                         = $this->analyse_rows( $state['cursor']['deferred'], max( 1, (int) Settings::get( 'batch_size' ) ), array( 'queued', 'deferred_memory' ) );
+					$work                         = $this->analyse_rows( $state['cursor']['deferred'], $this->batch_size(), array( 'queued', 'deferred_memory' ) );
 					$change['cursor']['deferred'] = $work['cursor'];
 					$change['add']                = $work['add'];
 					if ( ! $work['done'] ) {

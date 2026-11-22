@@ -653,6 +653,43 @@ final class Repository {
 	}
 
 	/**
+	 * Rows per analysis status, suggestion (`none` before one is worked out), staff decision and
+	 * staff status, in one query; only values that occur, sorted by name (WP-CLI `status`).
+	 *
+	 * @return array{analysis: array<string, int>, suggestion: array<string, int>, decision: array<string, int>, workflow: array<string, int>}
+	 */
+	public function group_counts() {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- custom table; the counts change every batch.
+		$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT scan_status, suggestion, triage, workflow_status, COUNT(*) AS total FROM %i GROUP BY scan_status, suggestion, triage, workflow_status', $this->table_name() ), ARRAY_A );
+
+		$counts  = array(
+			'analysis'   => array(),
+			'suggestion' => array(),
+			'decision'   => array(),
+			'workflow'   => array(),
+		);
+		$columns = array(
+			'analysis'   => 'scan_status',
+			'suggestion' => 'suggestion',
+			'decision'   => 'triage',
+			'workflow'   => 'workflow_status',
+		);
+		foreach ( (array) $rows as $row ) {
+			foreach ( $columns as $group => $column ) {
+				$value                      = null === $row[ $column ] ? 'none' : (string) $row[ $column ];
+				$counts[ $group ][ $value ] = ( isset( $counts[ $group ][ $value ] ) ? $counts[ $group ][ $value ] : 0 ) + (int) $row['total'];
+			}
+		}
+		foreach ( $counts as $group => $values ) {
+			ksort( $values );
+			$counts[ $group ] = $values;
+		}
+		return $counts;
+	}
+
+	/**
 	 * The rows with the highest priority score (blueprint section 11.2, "Highest priority").
 	 *
 	 * @param int $limit Most rows.
