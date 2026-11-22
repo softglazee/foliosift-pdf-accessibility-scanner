@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<!--
+	PHPUnit 9.6 configuration for the Foliosift test suite. Repository root, never in the plugin ZIP.
+	Run through tools/run-tests-wasm.sh. The WordPress test suite drops every table in the test
+	database softglaze_pdft_tests (dev/wp-tests-config.php).
+-->
+<phpunit
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="tools/vendor/phpunit/phpunit/phpunit.xsd"
+	bootstrap="tests/bootstrap.php"
+	backupGlobals="false"
+	cacheResult="false"
+	colors="true"
+	convertErrorsToExceptions="true"
+	convertNoticesToExceptions="true"
+	convertWarningsToExceptions="true"
+	convertDeprecationsToExceptions="true"
+	beStrictAboutTestsThatDoNotTestAnything="true"
+	failOnRisky="true"
+	failOnWarning="true"
+	>
+	<testsuites>
+		<testsuite name="foliosift">
+			<directory suffix="Test.php">./tests</directory>
+		</testsuite>
+	</testsuites>
+</phpunit>

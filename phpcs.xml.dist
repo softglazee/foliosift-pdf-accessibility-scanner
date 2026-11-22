@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+	Coding standards for the Foliosift plugin.
+
+	This file lives in the repository root, outside the plugin folder, and never
+	ships: Plugin Check fails any *.dist file in a ZIP as application_detected.
+-->
+<ruleset name="Foliosift – PDF Accessibility Scanner">
+	<description>WordPress coding standards for the PHP in this plugin.</description>
+
+	<file>foliosift-pdf-accessibility-scanner</file>
+
+	<!-- Third-party code, and the Strauss output generated from it. -->
+	<exclude-pattern>*/vendor/*</exclude-pattern>
+	<exclude-pattern>*/vendor-prefixed/*</exclude-pattern>
+	<exclude-pattern>*/node_modules/*</exclude-pattern>
+
+	<arg name="basepath" value="."/>
+	<arg name="extensions" value="php"/>
+	<arg name="colors"/>
+	<arg value="ps"/>
+
+	<rule ref="WordPress"/>
+	<rule ref="WordPress-Docs"/>
+
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="foliosift-pdf-accessibility-scanner"/>
+			</property>
+		</properties>
+	</rule>
+
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="softglaze_pdft"/>
+				<element value="SOFTGLAZE_PDFT"/>
+				<element value="SoftGlaze\PdfTriage"/>
+			</property>
+		</properties>
+	</rule>
+
+	<!-- The PHP 7.4 floor is a gate, not a note. -->
+	<rule ref="PHPCompatibilityWP"/>
+	<config name="testVersion" value="7.4-"/>
+	<config name="minimum_wp_version" value="6.5"/>
+</ruleset>

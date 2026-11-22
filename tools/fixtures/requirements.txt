@@ -1,0 +1,9 @@
+# Python packages for the PDF fixture generators and checkers in tools/fixtures/.
+# tools/setup-dev.sh installs them into tools/.venv. Exact versions, dependencies included;
+# pip checks every download against the SHA-256 that the PyPI index publishes for it.
+pikepdf==10.17.0
+reportlab==5.1.0
+pillow==13.0.0
+lxml==6.1.3
+packaging==26.3
+charset-normalizer==3.5.2

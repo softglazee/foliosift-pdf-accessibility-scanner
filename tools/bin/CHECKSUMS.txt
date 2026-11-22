@@ -1,0 +1,28 @@
+Build tools for the Foliosift repository; tools/setup-dev.sh downloads them and checks these
+sums. Never shipped in the plugin ZIP.
+Downloaded and checked 2026-10-25. Format: SHA-256  file  (bytes)
+
+7a2d379d5b8ffdaa028580ef26494c36d2feef4b178d3dd1473a4dbc5e17c8d6  composer.phar  (3642137)
+17dc2baf27b9a3f52834e3db729c8365d8915a80e37a087d253cf705387aa887  strauss.phar  (11522231)
+0e5597c15fc66110a4edb31802621342696cc679efe8911357ad35a1dff0c3d8  strauss.phar.asc  (590)
+
+composer.phar
+  Version: Composer 2.10.3 (2026-08-27 13:34:23)
+  Source: https://getcomposer.org/download/2.10.3/composer.phar
+  Checked against: https://getcomposer.org/download/2.10.3/composer.phar.sha256sum
+  Result: sha256sum -c composer.phar.sha256sum -> "composer.phar: OK"
+
+strauss.phar
+  Version: Strauss 0.31.1 (GitHub release published 2026-10-08T14:49:19Z)
+  Source: https://github.com/BrianHenryIE/strauss/releases/download/0.31.1/strauss.phar
+  Signature: https://github.com/BrianHenryIE/strauss/releases/download/0.31.1/strauss.phar.asc
+    (a binary OpenPGP detached signature despite the .asc name)
+  Signing key: RSA 4096, fingerprint BE6D 3AB4 AD63 7A11 A269 83AD 3915 D8F4 028A 0673,
+    uid "Brian Henry (BrianHenry.ie)" with a confirmed e-mail address, created 2026-04-30,
+    expires 2027-04-30.
+    The project publishes no key (https://github.com/BrianHenryIE.gpg is empty and the README at
+    tag 0.31.1 names none). The key was fetched by fingerprint from keys.openpgp.org, which
+    publishes a user ID only after the address owner confirms it.
+  Result: gpg --verify strauss.phar.asc strauss.phar -> "Good signature from Brian Henry
+    (BrianHenry.ie)", signature made 2026-10-08, key not certified
+    by a trusted signature (no web of trust here). The size matches the GitHub API (11522231).

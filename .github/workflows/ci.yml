@@ -1,0 +1,243 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # tools/setup-dev.sh needs Node.js 24.18 or later; these are the versions the tools were tested with.
+  NODE_VERSION: '26.13.1'
+  PYTHON_VERSION: '3.14.10'
+  # Git Bash would rewrite the /work/... arguments given to php-wasm into Windows paths.
+  MSYS_NO_PATHCONV: '1'
+
+# The development tools were written and tested on Windows with Git Bash and Windows PowerShell 5.1,
+# so the PHP jobs run on Windows with the same commands as the README. PHP itself runs as
+# WebAssembly through Node.js (dev/phpwasm/php.mjs) and the tests use SQLite.
+#
+# The cache holds downloads only (WordPress ZIPs, the WordPress test library, Composer's download
+# cache, composer.phar and strauss.phar); tools/setup-dev.sh checks each file against its pinned
+# checksum and skips the download when it matches. Nothing built from the plugin is cached.
+
+jobs:
+  phpcs:
+    name: PHPCS
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: dev/phpwasm/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Restore downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            dev/phpwasm/wp/wordpress-*.zip
+            dev/phpwasm/composer-cache
+            dev/wpdev-src
+            tools/bin/composer.phar
+            tools/bin/strauss.phar
+            tools/bin/strauss.phar.asc
+          key: downloads-${{ runner.os }}-${{ hashFiles('tools/setup-dev.sh', 'tools/composer.lock', 'foliosift-pdf-accessibility-scanner/composer.lock') }}
+
+      - name: Set up the development tools
+        env:
+          # Composer downloads its packages from api.github.com; the token avoids the anonymous rate limit.
+          COMPOSER_AUTH: '{"github-oauth": {"github.com": "${{ github.token }}"}}'
+        run: sh tools/setup-dev.sh --skip-fixtures
+
+      - name: PHP_CodeSniffer
+        run: node dev/phpwasm/php.mjs /work/tools/vendor/bin/phpcs --standard=/work/phpcs.xml.dist
+
+  phpunit:
+    name: PHPUnit (PHP ${{ matrix.php }}, WordPress ${{ matrix.wp }}${{ matrix.multisite && ', multisite' || '' }})
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php: '7.4'
+            wp: '7.1.5'
+            multisite: false
+          - php: '8.3'
+            wp: '7.1.5'
+            multisite: false
+          - php: '8.4'
+            wp: '7.1.5'
+            multisite: false
+          - php: '8.3'
+            wp: '7.1.5'
+            multisite: true
+          - php: '7.4'
+            wp: '6.5.7'
+            multisite: false
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: dev/phpwasm/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: tools/fixtures/requirements.txt
+
+      - name: Restore downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            dev/phpwasm/wp/wordpress-*.zip
+            dev/phpwasm/composer-cache
+            dev/wpdev-src
+            tools/bin/composer.phar
+            tools/bin/strauss.phar
+            tools/bin/strauss.phar.asc
+          key: downloads-${{ runner.os }}-${{ hashFiles('tools/setup-dev.sh', 'tools/composer.lock', 'foliosift-pdf-accessibility-scanner/composer.lock') }}
+
+      - name: Set up the development tools and the test PDFs
+        env:
+          COMPOSER_AUTH: '{"github-oauth": {"github.com": "${{ github.token }}"}}'
+        run: sh tools/setup-dev.sh
+
+      - name: PHPUnit
+        env:
+          TEST_PHP: ${{ matrix.php }}
+          TEST_WP: ${{ matrix.wp }}
+          TEST_MULTISITE: ${{ matrix.multisite }}
+        run: |
+          set -- --php "$TEST_PHP" --wp "$TEST_WP"
+          if [ "$TEST_MULTISITE" = true ]; then
+            set -- "$@" --multisite
+          fi
+          sh tools/run-tests-wasm.sh "$@"
+
+  build:
+    name: Build the plugin ZIP
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: dev/phpwasm/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Restore downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            dev/phpwasm/wp/wordpress-*.zip
+            dev/phpwasm/composer-cache
+            dev/wpdev-src
+            tools/bin/composer.phar
+            tools/bin/strauss.phar
+            tools/bin/strauss.phar.asc
+          key: downloads-${{ runner.os }}-${{ hashFiles('tools/setup-dev.sh', 'tools/composer.lock', 'foliosift-pdf-accessibility-scanner/composer.lock') }}
+
+      - name: Set up the development tools
+        env:
+          COMPOSER_AUTH: '{"github-oauth": {"github.com": "${{ github.token }}"}}'
+        run: sh tools/setup-dev.sh --skip-fixtures
+
+      # The build's own composer install downloads the bundled library afresh, without the cache.
+      - name: Build and audit the ZIP
+        env:
+          COMPOSER_AUTH: '{"github-oauth": {"github.com": "${{ github.token }}"}}'
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-zip.ps1
+
+      - name: Upload the ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-zip
+          path: dist/foliosift-pdf-accessibility-scanner.zip
+          if-no-files-found: error
+
+  plugin-check:
+    name: Plugin Check
+    needs: build
+    runs-on: ubuntu-latest
+    # Each Plugin Check step starts wp-env, which the action retries up to three times.
+    timeout-minutes: 45
+    steps:
+      - name: Download the ZIP
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-zip
+          path: dist
+
+      - name: Unzip
+        run: |
+          unzip -q dist/foliosift-pdf-accessibility-scanner.zip -d build
+          test -f build/foliosift-pdf-accessibility-scanner/foliosift-pdf-accessibility-scanner.php
+
+      # The checks of the WordPress.org upload form. strict makes warnings fail the job too.
+      # The slug input also gives this run's results artifact its own name.
+      - name: Plugin Check (plugin_repo category, without prefixing)
+        uses: WordPress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
+        with:
+          build-dir: build/foliosift-pdf-accessibility-scanner
+          categories: plugin_repo
+          exclude-checks: prefixing
+          slug: foliosift-pdf-accessibility-scanner
+          strict: true
+          repo-token: ''
+
+      - name: Plugin Check (all default checks)
+        uses: WordPress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
+        with:
+          build-dir: build/foliosift-pdf-accessibility-scanner
+          strict: true
+          repo-token: ''

@@ -1,0 +1,13 @@
+{
+  "name": "foliosift-phpwasm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PHP compiled to WebAssembly for the Foliosift test runner, linter and build.",
+  "license": "GPL-2.0-or-later",
+  "type": "commonjs",
+  "dependencies": {
+    "@php-wasm/node": "3.1.65",
+    "@php-wasm/universal": "3.1.65",
+    "@php-wasm/util": "3.1.65"
+  }
+}
