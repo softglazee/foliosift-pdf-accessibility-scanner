@@ -888,7 +888,26 @@ final class Link_Discovery {
 	 */
 	private static function content_types() {
 		$types = array_filter( (array) Settings::get( 'scan_post_types' ), 'is_string' );
-		return array_values( array_diff( $types, self::NOT_CONTENT ) );
+
+		/**
+		 * Filters the post types whose content is searched for links to PDF files.
+		 *
+		 * Inert in 1.0: the plugin adds no callback. A name the filter adds is kept only when it
+		 * is a registered post type; attachments, menu items and revisions are never searched.
+		 *
+		 * @param string[] $types Post type names from the "Content types to search" setting.
+		 */
+		$filtered = apply_filters( 'softglaze_pdft_scan_post_types', array_values( $types ) );
+		if ( is_array( $filtered ) ) {
+			$types = array_filter(
+				$filtered,
+				static function ( $type ) use ( $types ) {
+					return is_string( $type ) && ( in_array( $type, $types, true ) || post_type_exists( $type ) );
+				}
+			);
+		}
+
+		return array_values( array_unique( array_diff( $types, self::NOT_CONTENT ) ) );
 	}
 
 	/**

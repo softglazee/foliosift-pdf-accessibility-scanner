@@ -212,7 +212,7 @@ final class Settings_Screen {
 		add_settings_section(
 			'softglaze_pdft_uninstall',
 			__( 'Data on uninstall', 'foliosift-pdf-accessibility-scanner' ),
-			'__return_false',
+			array( $this, 'uninstall_intro' ),
 			self::PAGE
 		);
 		foreach ( $checkboxes as $key => $field ) {
@@ -398,6 +398,27 @@ final class Settings_Screen {
 			?>
 		</p>
 		<?php
+	}
+
+	/**
+	 * Introduction of the Data on uninstall section (blueprint section 16).
+	 *
+	 * @return void
+	 */
+	public function uninstall_intro() {
+		$items = array(
+			__( 'Deactivating the plugin never deletes data.', 'foliosift-pdf-accessibility-scanner' ),
+			__( 'When the plugin is deleted, Foliosift keeps its list, answers, decisions, notes and history unless the box below is ticked, so a reinstall shows everything again.', 'foliosift-pdf-accessibility-scanner' ),
+			__( 'Deleting the plugin always removes its scheduled background tasks.', 'foliosift-pdf-accessibility-scanner' ),
+		);
+		if ( is_multisite() ) {
+			$items[] = __( 'On a multisite network, each site follows its own setting.', 'foliosift-pdf-accessibility-scanner' );
+		}
+		echo '<ul class="softglaze-pdft-list">';
+		foreach ( $items as $item ) {
+			echo '<li>' . esc_html( $item ) . '</li>';
+		}
+		echo '</ul>';
 	}
 
 	/**

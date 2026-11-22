@@ -88,6 +88,7 @@ final class Plugin {
 		self::register_cli();
 
 		if ( is_admin() ) {
+			Privacy::register_hooks();
 			( new Admin\Menu() )->register();
 			Admin\Actions::register_hooks();
 			Admin\Media_Integration::register_hooks();
@@ -167,9 +168,10 @@ final class Plugin {
 	 * Deactivation on the current site: pauses a running scan, removes every event of the three
 	 * cron hooks, deletes the lock and the current-document marker.
 	 *
-	 * The hooks are cleared with wp_unschedule_hook(), not wp_clear_scheduled_hook(): the second removes only the
-	 * events whose arguments match, so the per-document softglaze_pdft_analyse_new events
-	 * (scheduled with array( $document_id )) would stay behind.
+	 * The hooks are cleared with wp_unschedule_hook(), which removes every event of a hook. Core's
+	 * function for clearing one hook removes only the events whose arguments match, so the
+	 * per-document softglaze_pdft_analyse_new events (scheduled with array( $document_id )) would
+	 * stay behind.
 	 *
 	 * @return void
 	 */

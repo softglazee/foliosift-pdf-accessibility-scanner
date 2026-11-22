@@ -236,12 +236,13 @@ final class Network_Screen {
 			<?php elseif ( $stopped ) : ?>
 				<p>
 					<?php
+					$sites = max( (int) $report['total'], (int) $report['next_offset'] );
 					echo esc_html(
 						sprintf(
 							/* translators: 1: sites done, 2: sites in the network. */
-							__( 'The last refresh stopped after %1$s of %2$s sites. Continue it, or refresh the whole report again.', 'foliosift-pdf-accessibility-scanner' ),
+							_n( 'The last refresh stopped after %1$s of %2$s site. Continue it, or refresh the whole report again.', 'The last refresh stopped after %1$s of %2$s sites. Continue it, or refresh the whole report again.', $sites, 'foliosift-pdf-accessibility-scanner' ),
 							number_format_i18n( (int) $report['next_offset'] ),
-							number_format_i18n( max( (int) $report['total'], (int) $report['next_offset'] ) )
+							number_format_i18n( $sites )
 						)
 					);
 					?>

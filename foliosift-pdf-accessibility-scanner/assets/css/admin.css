@@ -990,12 +990,14 @@
 
 /* About tab */
 
-.softglaze-pdft-about-list {
+.softglaze-pdft-about-list,
+.softglaze-pdft-list {
 	margin: 0 0 var(--softglaze-pdft-space-2) var(--softglaze-pdft-space-5);
 	list-style: disc;
 }
 
-.softglaze-pdft-about-list li {
+.softglaze-pdft-about-list li,
+.softglaze-pdft-list li {
 	margin-bottom: var(--softglaze-pdft-space-2);
 }
 

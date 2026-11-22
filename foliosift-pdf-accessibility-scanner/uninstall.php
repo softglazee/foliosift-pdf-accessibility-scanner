@@ -1,6 +1,10 @@
 <?php
 /**
- * Runs when the plugin is deleted from the Plugins screen.
+ * Runs when the plugin is deleted from the Plugins screen (or with `wp plugin uninstall`).
+ *
+ * Every site loses the plugin's scheduled events. A site keeps its Foliosift data unless its own
+ * "Delete all Foliosift data" setting is on. PDF files and Media Library attachments are never
+ * touched.
  *
  * @package SoftGlaze\PdfTriage
  */
@@ -9,5 +13,6 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
-// TODO(Phase 7): remove this site's Foliosift data only when its "Delete all Foliosift data" setting is on; never touch attachments or files.
-// TODO(Phase 7): on multisite, also delete the network report's site transient softglaze_pdft_network_report (blueprint section 16).
+require_once __DIR__ . '/includes/class-uninstaller.php';
+
+\SoftGlaze\PdfTriage\Uninstaller::run();

@@ -446,7 +446,7 @@ final class Settings {
 				$key . '_count',
 				sprintf(
 					/* translators: 1: setting label, 2: the most entries allowed. */
-					__( '%1$s: only the first %2$d entries were kept.', 'foliosift-pdf-accessibility-scanner' ),
+					_n( '%1$s: only the first %2$d entry was kept.', '%1$s: only the first %2$d entries were kept.', self::MAX_LIST_ITEMS, 'foliosift-pdf-accessibility-scanner' ),
 					self::label( $key ),
 					self::MAX_LIST_ITEMS
 				)

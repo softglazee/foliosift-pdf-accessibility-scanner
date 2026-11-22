@@ -439,10 +439,10 @@ final class Command {
 		switch ( $state['phase'] ) {
 			case 'discover_media':
 				/* translators: %s: number of files. */
-				return sprintf( __( 'Media Library: %s PDF files found so far.', 'foliosift-pdf-accessibility-scanner' ), number_format_i18n( (int) $counts['found'] ) );
+				return sprintf( _n( 'Media Library: %s PDF file found so far.', 'Media Library: %s PDF files found so far.', (int) $counts['found'], 'foliosift-pdf-accessibility-scanner' ), number_format_i18n( (int) $counts['found'] ) );
 			case 'discover_links':
 				/* translators: %s: number of files. */
-				return sprintf( __( 'Media Library: %s PDF files found. Looking for links to PDF files in content, menus and widgets.', 'foliosift-pdf-accessibility-scanner' ), number_format_i18n( (int) $counts['found'] ) );
+				return sprintf( _n( 'Media Library: %s PDF file found. Looking for links to PDF files in content, menus and widgets.', 'Media Library: %s PDF files found. Looking for links to PDF files in content, menus and widgets.', (int) $counts['found'], 'foliosift-pdf-accessibility-scanner' ), number_format_i18n( (int) $counts['found'] ) );
 			case 'analyse':
 				/* translators: %s: number of files. */
 				return sprintf( __( 'Reading the files that wait for analysis: %s.', 'foliosift-pdf-accessibility-scanner' ), number_format_i18n( (int) $state['queue_total'] ) );

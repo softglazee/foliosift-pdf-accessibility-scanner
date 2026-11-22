@@ -26,6 +26,11 @@ if ( ! defined( 'ABSPATH' ) ) {
  * the decode limit comes back cut to exactly that many bytes, and a container past the nesting
  * limit comes back empty. Both are detected here after the parse, so such a file is reported as
  * `corrupt` instead of being read as if it were whole.
+ *
+ * One cost of the parser is not proportional to the file size: each comment of a run of
+ * consecutive comments is one more recursive call (Comment_Scan). Before the parse, a run longer
+ * than MAX_COMMENT_RUN ends the file as `corrupt` (comment_run), and the comments that can pile up
+ * on the stack are added to the memory the headroom check asks for.
  */
 final class Pdf_Analyser {
 
@@ -48,6 +53,18 @@ final class Pdf_Analyser {
 	 * Memory a parse needs on top of the factor: 32 MB.
 	 */
 	const MEMORY_OVERHEAD = 33554432;
+
+	/**
+	 * Longest run of consecutive comments the parser is given: about 5 MB of its stack. F30 has
+	 * two million; no fixture or bulk file has more than a few (Phase 7a).
+	 */
+	const MAX_COMMENT_RUN = 10000;
+
+	/**
+	 * Memory counted for each comment that can pile up on the parser's stack: about twice the
+	 * 450 bytes measured on PHP 7.4 and 8.3.
+	 */
+	const COMMENT_FRAME_BYTES = 1024;
 
 	/**
 	 * Ceiling of the headroom check when PHP has no memory limit and WordPress names none either:
@@ -148,12 +165,14 @@ final class Pdf_Analyser {
 	}
 
 	/**
-	 * Memory a file needs: size times the memory factor, plus 32 MB.
+	 * Memory a file needs: size times the memory factor, plus 32 MB, plus COMMENT_FRAME_BYTES for
+	 * each comment that can pile up on the parser's stack.
 	 *
-	 * @param int $file_size Bytes.
+	 * @param int $file_size        Bytes.
+	 * @param int $stacked_comments Comments after the first of each run (Comment_Scan `stacked`).
 	 * @return int
 	 */
-	public function memory_needed( $file_size ) {
+	public function memory_needed( $file_size, $stacked_comments = 0 ) {
 		/**
 		 * Filters the memory a parse may need per byte of file.
 		 *
@@ -162,7 +181,17 @@ final class Pdf_Analyser {
 		 */
 		$factor = max( 0.0, (float) apply_filters( 'softglaze_pdft_memory_factor', $this->memory_factor, (int) $file_size ) );
 
-		return (int) min( PHP_INT_MAX, $file_size * $factor + self::MEMORY_OVERHEAD );
+		return (int) min( PHP_INT_MAX, $file_size * $factor + self::MEMORY_OVERHEAD + self::comment_memory( $stacked_comments ) );
+	}
+
+	/**
+	 * Memory the comments that can pile up on the parser's stack may take.
+	 *
+	 * @param int $stacked_comments Comments after the first of each run.
+	 * @return int Bytes.
+	 */
+	private static function comment_memory( $stacked_comments ) {
+		return (int) min( PHP_INT_MAX, max( 0, (int) $stacked_comments ) * self::COMMENT_FRAME_BYTES );
 	}
 
 	/**
@@ -229,7 +258,7 @@ final class Pdf_Analyser {
 	}
 
 	/**
-	 * Analyses one file: quick scan, size cap, memory headroom, then the parse.
+	 * Analyses one file: quick scan, size cap, memory headroom, comment scan, then the parse.
 	 *
 	 * `$before_parse` runs just before the parse with the quick-scan facts; when it returns false
 	 * the parse is skipped and `status` is '' (the runner lost its claim on the row).
@@ -268,8 +297,19 @@ final class Pdf_Analyser {
 		if ( (int) $quick['file_size'] > $this->max_bytes ) {
 			return self::outcome( $result, 'too_large', 'too_large' );
 		}
-		// TODO(Phase 7a): a file whose parse needs memory out of proportion to its size (F30, consecutive comments) passes this estimate; the pre-parse guard of the security phase closes that, under WP-CLI too.
-		if ( $this->memory_needed( (int) $quick['file_size'] ) > $this->memory_available() ) {
+		$needed = $this->memory_needed( (int) $quick['file_size'] );
+		if ( $needed > $this->memory_available() ) {
+			return self::outcome( $result, 'deferred_memory', 'memory' );
+		}
+		// The size estimate cannot see a run of comments (F30), under WP-CLI's ceiling either; the scan reads the file in bounded pieces first.
+		$comments = ( new Comment_Scan() )->scan( $path, self::MAX_COMMENT_RUN );
+		if ( null === $comments ) {
+			return self::outcome( $result, 'corrupt', 'unreadable' );
+		}
+		if ( $comments['stopped'] ) {
+			return self::outcome( $result, 'corrupt', 'comment_run' );
+		}
+		if ( $comments['stacked'] > 0 && $needed + self::comment_memory( $comments['stacked'] ) > $this->memory_available() ) {
 			return self::outcome( $result, 'deferred_memory', 'memory' );
 		}
 		if ( is_callable( $before_parse ) && false === call_user_func( $before_parse, $quick ) ) {

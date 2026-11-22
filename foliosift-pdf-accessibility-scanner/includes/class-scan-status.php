@@ -190,8 +190,14 @@ final class Scan_Status {
 			case 'nesting_limit':
 				return sprintf(
 					/* translators: %s: number of levels, such as "1,000". */
-					__( 'The file could not be read: its structure is nested deeper than the safe limit (%s levels).', 'foliosift-pdf-accessibility-scanner' ),
+					_n( 'The file could not be read: its structure is nested deeper than the safe limit (%s level).', 'The file could not be read: its structure is nested deeper than the safe limit (%s levels).', Pdf_Analyser::MAX_NESTING_DEPTH, 'foliosift-pdf-accessibility-scanner' ),
 					number_format_i18n( Pdf_Analyser::MAX_NESTING_DEPTH )
+				);
+			case 'comment_run':
+				return sprintf(
+					/* translators: %s: number of comment lines, such as "10,000". */
+					_n( 'The file could not be read: it contains more than %s comment line in a row, which the PDF reader cannot handle safely. Re-export it from the source document.', 'The file could not be read: it contains more than %s comment lines in a row, which the PDF reader cannot handle safely. Re-export it from the source document.', Pdf_Analyser::MAX_COMMENT_RUN, 'foliosift-pdf-accessibility-scanner' ),
+					number_format_i18n( Pdf_Analyser::MAX_COMMENT_RUN )
 				);
 			case 'too_large':
 				return sprintf(
@@ -485,11 +491,12 @@ final class Scan_Status {
 			if ( 0 === (int) $state['suggest_total'] ) {
 				return __( 'Working out the suggestions again from the stored facts and answers. No file is read again.', 'foliosift-pdf-accessibility-scanner' );
 			}
+			$total = max( (int) $state['suggest_done'], (int) $state['suggest_total'] );
 			return sprintf(
 				/* translators: 1: files done so far, 2: all files. */
-				__( 'Working out the suggestions again from the stored facts and answers (no file is read again): %1$s of %2$s files done.', 'foliosift-pdf-accessibility-scanner' ),
+				_n( 'Working out the suggestions again from the stored facts and answers (no file is read again): %1$s of %2$s file done.', 'Working out the suggestions again from the stored facts and answers (no file is read again): %1$s of %2$s files done.', $total, 'foliosift-pdf-accessibility-scanner' ),
 				number_format_i18n( (int) $state['suggest_done'] ),
-				number_format_i18n( max( (int) $state['suggest_done'], (int) $state['suggest_total'] ) )
+				number_format_i18n( $total )
 			);
 		}
 

@@ -243,21 +243,84 @@ final class Menu {
 			$this->about_screen->render();
 			return;
 		}
+		$extra = self::extra_tabs();
+		if ( isset( $extra[ $tab ] ) ) {
+			self::render_extra_tab( $tab, $extra[ $tab ] );
+			return;
+		}
 
 		$this->overview_screen->render();
 	}
 
 	/**
+	 * Tabs added through the softglaze_pdft_admin_tabs filter, after the built-in ones.
+	 *
+	 * @return array<string, array{label: string, callback: callable}>
+	 */
+	public static function extra_tabs() {
+		/**
+		 * Filters the extra tabs of Media > PDF Accessibility.
+		 *
+		 * Inert in 1.0: the plugin adds no callback. Each entry adds one tab after About. The key is
+		 * the tab's value in the address (`tab=<key>`, passed through sanitize_key()), `label` the
+		 * text of the tab (escaped when printed) and `callback` prints the tab's content between
+		 * the tabs bar and the footer, after the screen has checked the plugin capability. The
+		 * built-in tabs cannot be removed, renamed or replaced; an entry with a built-in key, an
+		 * empty label or no callable callback is ignored.
+		 *
+		 * @param array<string, array{label: string, callback: callable}> $tabs Extra tabs. Default empty.
+		 */
+		$filtered = apply_filters( 'softglaze_pdft_admin_tabs', array() );
+
+		$tabs = array();
+		foreach ( is_array( $filtered ) ? $filtered : array() as $key => $tab ) {
+			$key = sanitize_key( (string) $key );
+			if ( '' === $key || isset( self::TABS[ $key ] ) || in_array( $key, self::TABS, true ) || ! is_array( $tab ) ) {
+				continue;
+			}
+			if ( ! isset( $tab['label'], $tab['callback'] ) || ! is_string( $tab['label'] ) || '' === trim( $tab['label'] ) || ! is_callable( $tab['callback'] ) ) {
+				continue;
+			}
+			$tabs[ $key ] = array(
+				'label'    => $tab['label'],
+				'callback' => $tab['callback'],
+			);
+		}
+		return $tabs;
+	}
+
+	/**
+	 * Prints a tab added through the softglaze_pdft_admin_tabs filter.
+	 *
+	 * @param string                                   $key Tab key.
+	 * @param array{label: string, callback: callable} $tab The tab.
+	 * @return void
+	 */
+	private static function render_extra_tab( $key, array $tab ) {
+		?>
+		<div class="wrap softglaze-pdft-wrap softglaze-pdft-extra-tab">
+			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
+			<?php self::render_tabs( $key ); ?>
+			<?php call_user_func( $tab['callback'] ); ?>
+			<?php self::render_footer(); ?>
+		</div>
+		<?php
+	}
+
+	/**
 	 * The tab requested in the URL, limited to the tabs that exist.
 	 *
-	 * @return string A key of TABS.
+	 * @return string A key of TABS, or of extra_tabs().
 	 */
 	public static function current_tab() {
 		// Read-only view state: the tab only chooses what is shown and changes nothing, so it carries no nonce; the value is allow-listed below.
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only view state, allow-listed.
 
 		$key = array_search( $tab, self::TABS, true );
-		return false === $key ? 'overview' : $key;
+		if ( false !== $key ) {
+			return $key;
+		}
+		return '' !== $tab && array_key_exists( $tab, self::extra_tabs() ) ? $tab : 'overview';
 	}
 
 	/**
@@ -307,6 +370,8 @@ final class Menu {
 		$url = admin_url( 'upload.php?page=' . self::SLUG );
 		if ( isset( self::TABS[ $tab ] ) && '' !== self::TABS[ $tab ] ) {
 			$url = add_query_arg( 'tab', self::TABS[ $tab ], $url );
+		} elseif ( ! isset( self::TABS[ $tab ] ) && array_key_exists( $tab, self::extra_tabs() ) ) {
+			$url = add_query_arg( 'tab', $tab, $url );
 		}
 		return empty( $args ) ? $url : add_query_arg( array_map( 'rawurlencode', array_map( 'strval', $args ) ), $url );
 	}
@@ -386,10 +451,13 @@ final class Menu {
 			'export'    => __( 'Export', 'foliosift-pdf-accessibility-scanner' ),
 			'about'     => __( 'About', 'foliosift-pdf-accessibility-scanner' ),
 		);
+		foreach ( self::extra_tabs() as $key => $tab ) {
+			$labels[ $key ] = $tab['label'];
+		}
 		?>
 		<nav class="nav-tab-wrapper wp-clearfix softglaze-pdft-tabs" aria-label="<?php esc_attr_e( 'Foliosift sections', 'foliosift-pdf-accessibility-scanner' ); ?>">
 			<?php
-			foreach ( array_keys( self::TABS ) as $key ) :
+			foreach ( array_keys( $labels ) as $key ) :
 				$active = $key === $current;
 				?>
 				<a href="<?php echo esc_url( self::tab_url( $key ) ); ?>" class="nav-tab<?php echo $active ? ' nav-tab-active' : ''; ?>"<?php echo $active ? ' aria-current="' . esc_attr( $exact ? 'page' : 'true' ) . '"' : ''; ?>><?php echo esc_html( $labels[ $key ] ); ?></a>
