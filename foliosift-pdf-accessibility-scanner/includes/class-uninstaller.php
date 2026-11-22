@@ -108,14 +108,17 @@ final class Uninstaller {
 				);
 				foreach ( $site_ids as $site_id ) {
 					switch_to_blog( (int) $site_id );
-					++$report['sites'];
-					$had_data = self::site_has_data();
-					if ( self::uninstall_site() ) {
-						$report['wiped'][] = (int) $site_id;
-					} elseif ( $had_data ) {
-						$report['kept'][] = (int) $site_id;
+					try {
+						++$report['sites'];
+						$had_data = self::site_has_data();
+						if ( self::uninstall_site() ) {
+							$report['wiped'][] = (int) $site_id;
+						} elseif ( $had_data ) {
+							$report['kept'][] = (int) $site_id;
+						}
+					} finally {
+						restore_current_blog();
 					}
-					restore_current_blog();
 				}
 				$offset   += self::SITES_PER_PAGE;
 				$page_full = self::SITES_PER_PAGE === count( $site_ids );

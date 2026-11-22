@@ -188,6 +188,11 @@ final class Pdf_Analyser {
 	 * content compresses far more than 10:1 (see MEMORY_FACTOR), which the backstop of a stopped
 	 * worker still ends as `failed`.
 	 *
+	 * The stacked comments are summed over every run, although the parser's stack holds only one
+	 * run at a time and unwinds when it ends. That is a deliberate upper bound, on the safe side: a
+	 * file of many short runs can be deferred for memory it would not need, never read with too
+	 * little.
+	 *
 	 * @param int $file_size        Bytes.
 	 * @param int $stacked_comments Comments after the first of each run (Comment_Scan `stacked`).
 	 * @param int $objects          Objects of the file (Comment_Scan `objects`).
@@ -303,7 +308,8 @@ final class Pdf_Analyser {
 	 * @return array{status: string, error: string|null, quick: array, columns: array<string, mixed>, parsed: bool}
 	 */
 	public function analyse( $path, $before_parse = null ) {
-		$quick  = ( new Quick_Scan() )->scan( $path );
+		// A file over the cap is never parsed, so it is not hashed either: its size alone decides, before any full read.
+		$quick  = ( new Quick_Scan() )->scan( $path, $this->max_bytes );
 		$result = array(
 			'status'  => '',
 			'error'   => null,

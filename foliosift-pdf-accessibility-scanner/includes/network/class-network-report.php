@@ -152,9 +152,11 @@ final class Network_Report {
 	public static function site_row( $site_id ) {
 		$site_id = absint( $site_id );
 		switch_to_blog( $site_id );
-		$row = self::current_site_row();
-		restore_current_blog();
-		return $row;
+		try {
+			return self::current_site_row();
+		} finally {
+			restore_current_blog();
+		}
 	}
 
 	/**
@@ -266,16 +268,19 @@ final class Network_Report {
 
 		foreach ( $ids as $site_id ) {
 			switch_to_blog( $site_id );
-			if ( 'setup' === $task && ! self::site_has_tables() ) {
-				Installer::install();
-				++$counts['set_up'];
-			} elseif ( 'queue' === $task ) {
-				// start() installs the tables first on a site that has none yet (the plugin is network-active).
-				$outcome = ( new Queue_Runner() )->start( get_current_user_id() );
-				++$counts[ 'started' === $outcome['result'] ? 'started' : 'already_running' ];
+			try {
+				if ( 'setup' === $task && ! self::site_has_tables() ) {
+					Installer::install();
+					++$counts['set_up'];
+				} elseif ( 'queue' === $task ) {
+					// start() installs the tables first on a site that has none yet (the plugin is network-active).
+					$outcome = ( new Queue_Runner() )->start( get_current_user_id() );
+					++$counts[ 'started' === $outcome['result'] ? 'started' : 'already_running' ];
+				}
+				$report['rows'][ $site_id ] = self::current_site_row();
+			} finally {
+				restore_current_blog();
 			}
-			$report['rows'][ $site_id ] = self::current_site_row();
-			restore_current_blog();
 		}
 
 		$next = $offset + count( $ids );

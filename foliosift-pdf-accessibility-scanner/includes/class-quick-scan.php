@@ -13,8 +13,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Reads the first 1,024 and the last 65,536 bytes of a local file (blueprint section 5.1) and
- * hashes it with hash_file(), which streams. The file is never loaded whole, included or run, so
- * the scan costs the same small amount of memory for a 1 KB file and a 1 GB one.
+ * hashes it with hash_file(), which streams, unless it is over the hash limit. The file is never
+ * loaded whole, included or run, so the scan costs the same small amount of memory for a 1 KB
+ * file and a 1 GB one.
  *
  * Callers pass a path they already resolved with realpath() inside the uploads folder; nothing
  * here takes a path from a request.
@@ -40,10 +41,15 @@ final class Quick_Scan {
 	 * file is at the path, and `unreadable` when the path cannot or may not be read. `unreadable`
 	 * is not a stored scan status: Pdf_Analyser stores it as `corrupt` with the code `unreadable`.
 	 *
-	 * @param string $path Absolute path, already contained inside the uploads folder.
+	 * A file larger than `$hash_limit` is not hashed (`file_sha1` is null): Pdf_Analyser passes its
+	 * size cap, because such a file is never parsed, and reading a very large file in full can
+	 * outlast the worker before the row is claimed, where no stop would be recorded.
+	 *
+	 * @param string $path       Absolute path, already contained inside the uploads folder.
+	 * @param int    $hash_limit Largest file hashed, in bytes; 0 hashes every file.
 	 * @return array{status: string|null, file_size: int|null, file_sha1: string|null, pdf_version: string|null, has_eof: bool, eof_count: int, is_encrypted: bool, is_linearized: bool}
 	 */
-	public function scan( $path ) {
+	public function scan( $path, $hash_limit = 0 ) {
 		$facts = array(
 			'status'        => null,
 			'file_size'     => null,
@@ -75,9 +81,10 @@ final class Quick_Scan {
 			$facts['status'] = 'unreadable';
 			return $facts;
 		}
-		$sha1 = hash_file( 'sha1', $path );
-		$head = $this->read( $path, 0, self::HEAD_BYTES );
-		$tail = $this->read( $path, max( 0, $size - self::TAIL_BYTES ), self::TAIL_BYTES );
+		$hash_limit = max( 0, (int) $hash_limit );
+		$sha1       = 0 === $hash_limit || $size <= $hash_limit ? hash_file( 'sha1', $path ) : null;
+		$head       = $this->read( $path, 0, self::HEAD_BYTES );
+		$tail       = $this->read( $path, max( 0, $size - self::TAIL_BYTES ), self::TAIL_BYTES );
 		if ( false === $sha1 || null === $head || null === $tail ) {
 			$facts['status'] = 'unreadable';
 			return $facts;

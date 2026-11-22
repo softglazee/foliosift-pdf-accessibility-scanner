@@ -154,10 +154,13 @@ final class Plugin {
 			);
 			foreach ( $site_ids as $site_id ) {
 				switch_to_blog( (int) $site_id );
-				if ( false !== get_option( Installer::VERSION_OPTION ) ) {
-					self::deactivate_site();
+				try {
+					if ( false !== get_option( Installer::VERSION_OPTION ) ) {
+						self::deactivate_site();
+					}
+				} finally {
+					restore_current_blog();
 				}
-				restore_current_blog();
 			}
 			$offset   += 100;
 			$page_full = 100 === count( $site_ids );

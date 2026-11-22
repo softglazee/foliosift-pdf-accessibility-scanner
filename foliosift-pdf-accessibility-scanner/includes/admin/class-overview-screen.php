@@ -9,6 +9,7 @@ namespace SoftGlaze\PdfTriage\Admin;
 
 use SoftGlaze\PdfTriage\Classifier;
 use SoftGlaze\PdfTriage\Document_Query;
+use SoftGlaze\PdfTriage\Pdf_Analyser;
 use SoftGlaze\PdfTriage\Plugin;
 use SoftGlaze\PdfTriage\Queue_Runner;
 use SoftGlaze\PdfTriage\Repository;
@@ -504,11 +505,12 @@ final class Overview_Screen {
 				<dt><?php esc_html_e( 'Largest file read in full', 'foliosift-pdf-accessibility-scanner' ); ?></dt>
 				<dd>
 					<?php
+					// The cap in force, after the softglaze_pdft_max_parse_bytes filter, which can differ from the setting.
 					echo esc_html(
 						sprintf(
-							/* translators: %d: size in megabytes. */
-							__( '%d MB (Settings, Analysis limits)', 'foliosift-pdf-accessibility-scanner' ),
-							(int) Settings::get( 'max_parse_mb' )
+							/* translators: %s: size such as "20 MB". */
+							__( '%s (Settings, Analysis limits)', 'foliosift-pdf-accessibility-scanner' ),
+							(string) size_format( Pdf_Analyser::from_settings()->max_bytes() )
 						)
 					);
 					?>

@@ -149,8 +149,11 @@ final class Installer {
 		}
 
 		switch_to_blog( (int) $site->blog_id );
-		self::install();
-		restore_current_blog();
+		try {
+			self::install();
+		} finally {
+			restore_current_blog();
+		}
 	}
 
 	/**

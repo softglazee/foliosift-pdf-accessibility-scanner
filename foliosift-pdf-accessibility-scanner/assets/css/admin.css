@@ -821,6 +821,11 @@
 	max-width: 40em;
 }
 
+/* A long choice, such as an assignee who can no longer use Foliosift, must not widen the page on a phone. */
+.softglaze-pdft-field select {
+	max-width: 100%;
+}
+
 .softglaze-pdft-field .description,
 .softglaze-pdft-posted .description {
 	display: block;

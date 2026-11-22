@@ -67,9 +67,18 @@ final class Queue_Runner {
 	const CRON_HOOKS = array( self::BATCH_HOOK, self::ANALYSE_NEW_HOOK, self::WEEKLY_HOOK );
 
 	/**
-	 * Seconds a lock lives without a refresh.
+	 * Seconds a lock of WP-Cron or the Overview screen (REST) lives without a refresh.
 	 */
 	const LOCK_TTL = 300;
+
+	/**
+	 * Seconds a WP-CLI lock lives without a refresh. The lock is refreshed between files only, and
+	 * WP-CLI has no time budget and may read files of up to 256 MB, so one parse can outlast
+	 * LOCK_TTL. A web batch must neither take the scan over then nor end the claim of the file
+	 * still being read (it recovers stale claims only once it holds the lock). The cost: a WP-CLI
+	 * run stopped by a signal, which no shutdown handler sees, holds the scan for up to an hour.
+	 */
+	const CLI_LOCK_TTL = 3600;
 
 	/**
 	 * Seconds between the end of one cron batch and the next.
@@ -94,9 +103,9 @@ final class Queue_Runner {
 	/**
 	 * Steps inside a phase: discover_media (attachments, missing), discover_links (posts, parents,
 	 * menus, widgets, meta), analyse (files), finishing (usage, then archive and suggest, then the
-	 * retry pass at '').
+	 * retry pass at '', then a round over the files queued behind that pass at 'requeued').
 	 */
-	const STEPS = array( '', 'attachments', 'missing', 'posts', 'parents', 'menus', 'widgets', 'meta', 'files', 'usage', 'archive', 'suggest' );
+	const STEPS = array( '', 'attachments', 'missing', 'posts', 'parents', 'menus', 'widgets', 'meta', 'files', 'usage', 'archive', 'suggest', 'requeued' );
 
 	/**
 	 * Steps of `finishing` that work the suggestions out again without reading any file: archive
@@ -146,6 +155,13 @@ final class Queue_Runner {
 	 * @var int
 	 */
 	private $lock_expires = 0;
+
+	/**
+	 * Seconds the lock this runner holds lives without a refresh.
+	 *
+	 * @var int
+	 */
+	private $lock_ttl = self::LOCK_TTL;
 
 	/**
 	 * Whether on_shutdown() is registered for this runner.
@@ -252,6 +268,21 @@ final class Queue_Runner {
 		add_action( self::BATCH_HOOK, array( __CLASS__, 'run_cron_batch' ) );
 		add_action( self::ANALYSE_NEW_HOOK, array( __CLASS__, 'analyse_new' ) );
 		add_action( self::WEEKLY_HOOK, array( __CLASS__, 'run_weekly' ) );
+		add_action( 'admin_init', array( __CLASS__, 'restore_weekly' ) );
+	}
+
+	/**
+	 * Callback of admin_init: schedules the weekly scan again when the setting is on and its event
+	 * is gone. Network deactivation removes the event on every site, and network activation does
+	 * no per-site work (Plugin::activate()); a database restored without its cron option loses it
+	 * too. Two option reads on an admin request, never on the front end.
+	 *
+	 * @return void
+	 */
+	public static function restore_weekly() {
+		if ( Settings::get( 'weekly_rescan' ) && false === wp_next_scheduled( self::WEEKLY_HOOK ) ) {
+			self::sync_weekly( true );
+		}
 	}
 
 	/**
@@ -363,6 +394,7 @@ final class Queue_Runner {
 			'suggest_total'      => 0,
 			'suggest_done'       => 0,
 			'archive_done'       => 0,
+			'round_read'         => 0,
 		);
 	}
 
@@ -535,7 +567,7 @@ final class Queue_Runner {
 			return self::outcome( 'paused', $state );
 		}
 
-		if ( ! $this->acquire_lock() ) {
+		if ( ! $this->acquire_lock( 'cli' === $driver ? self::CLI_LOCK_TTL : self::LOCK_TTL ) ) {
 			// The holder may be a web request that ends without seeing that cron consumed this event.
 			if ( 'cron' === $driver ) {
 				$this->ensure_next_tick();
@@ -548,7 +580,7 @@ final class Queue_Runner {
 		$deadline       = $budget > 0 ? $this->now() + $budget : 0.0;
 		$this->deadline = $deadline;
 
-		// A claim older than ten minutes belongs to a worker that stopped: a working one refreshes the lock after every file.
+		// A claim older than ten minutes belongs to a worker that stopped: a working one refreshes the lock after every file, and while a WP-CLI parse runs its hour-long lock keeps this code from running at all.
 		$this->analysis->recover_stale_claims();
 
 		$result = 'worked';
@@ -658,13 +690,15 @@ final class Queue_Runner {
 	 * Takes the lock: a prepared INSERT IGNORE, or the takeover of an expired lock by a
 	 * conditional UPDATE. Either one must change exactly one row.
 	 *
+	 * @param int $ttl Seconds the lock lives without a refresh: LOCK_TTL, or CLI_LOCK_TTL for WP-CLI.
 	 * @return bool Whether this runner now holds the lock.
 	 */
-	public function acquire_lock() {
+	public function acquire_lock( $ttl = self::LOCK_TTL ) {
 		global $wpdb;
 
+		$ttl     = max( 1, (int) $ttl );
 		$now     = $this->now_int();
-		$expires = $now + self::LOCK_TTL;
+		$expires = $now + $ttl;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- atomic lock; core add_option() is not atomic.
 		$wpdb->query( $wpdb->prepare( 'INSERT IGNORE INTO %i (option_name, option_value, autoload) VALUES (%s, %s, %s)', $wpdb->options, self::LOCK_OPTION, (string) $expires, 'off' ) );
@@ -678,12 +712,14 @@ final class Queue_Runner {
 
 		wp_cache_delete( self::LOCK_OPTION, 'options' );
 		$this->lock_expires = $expires;
+		$this->lock_ttl     = $ttl;
 		return true;
 	}
 
 	/**
-	 * Moves the lock's expiry forward. Called after every unit, so a long WP-CLI run (which has
-	 * no time budget) is never mistaken for a stopped one.
+	 * Moves the lock's expiry forward by the time it was taken for. Called after every unit and
+	 * every file, so a long WP-CLI run (which has no time budget) is never mistaken for a stopped
+	 * one.
 	 *
 	 * @return bool False when this runner no longer holds the lock.
 	 */
@@ -693,7 +729,7 @@ final class Queue_Runner {
 		if ( ! $this->holds_lock() ) {
 			return false;
 		}
-		$expires = $this->now_int() + self::LOCK_TTL;
+		$expires = $this->now_int() + $this->lock_ttl;
 		if ( $expires <= $this->lock_expires ) {
 			return true;
 		}
@@ -756,8 +792,8 @@ final class Queue_Runner {
 	 * Shutdown handler of a batch, registered once per runner at the batch's start. When PHP
 	 * stops while this runner holds the lock: after a fatal error (memory exhaustion and timeouts
 	 * included) the document being parsed is recorded as stopped (blueprint section 5.5), then the
-	 * lock is released and the next batch scheduled, so the scan does not wait five minutes for
-	 * the lock to expire.
+	 * lock is released and the next batch scheduled, so the scan does not wait for the lock to
+	 * expire.
 	 *
 	 * @param array|null $error The last error; error_get_last() when null (as PHP calls it).
 	 * @return void
@@ -883,6 +919,21 @@ final class Queue_Runner {
 			return 'analysed';
 		}
 		return in_array( $status, array( 'corrupt', 'encrypted', 'failed', 'not_pdf' ), true ) ? 'failed' : 'skipped';
+	}
+
+	/**
+	 * Files the run has read so far, this unit included: analysed, failed and skipped.
+	 *
+	 * @param array<string, int> $counts The run's counters before this unit.
+	 * @param array<string, int> $add    This unit's counters.
+	 * @return int
+	 */
+	private static function files_read( array $counts, array $add ) {
+		$read = 0;
+		foreach ( array( 'analysed', 'failed', 'skipped' ) as $key ) {
+			$read += absint( $counts[ $key ] ) + ( isset( $add[ $key ] ) ? absint( $add[ $key ] ) : 0 );
+		}
+		return $read;
 	}
 
 	/**
@@ -1029,10 +1080,19 @@ final class Queue_Runner {
 				}
 				// One more pass before the run ends: files deferred for memory get their retry, and files queued behind the cursor (requeued after a stop, or uploaded during the run) are read.
 				if ( 'recompute' !== $state['mode'] && Requirements::analysis_available() ) {
-					$work                         = $this->analyse_rows( $state['cursor']['deferred'], $this->batch_size(), array( 'queued', 'deferred_memory' ) );
+					$statuses                     = 'requeued' === $state['step'] ? array( 'queued' ) : array( 'queued', 'deferred_memory' );
+					$work                         = $this->analyse_rows( $state['cursor']['deferred'], $this->batch_size(), $statuses );
 					$change['cursor']['deferred'] = $work['cursor'];
 					$change['add']                = $work['add'];
 					if ( ! $work['done'] ) {
+						break;
+					}
+					// Files queued behind the cursor while the pass ran (Re-analyse, a content save, a replaced file) are read before the run ends, as the Documents screen promises: a round over the queued files follows, and another only after a round that read a file, so a row no read moves out of `queued` cannot keep the run going.
+					$read = self::files_read( $state['counts'], $work['add'] );
+					if ( ( 'requeued' !== $state['step'] || $read > $state['round_read'] ) && $this->repository->count_statuses( array( 'queued' ) ) > 0 ) {
+						$change['step']               = 'requeued';
+						$change['cursor']['deferred'] = 0;
+						$change['set']['round_read']  = $read;
 						break;
 					}
 				}
@@ -1191,6 +1251,7 @@ final class Queue_Runner {
 		$state['suggest_total'] = absint( $state['suggest_total'] );
 		$state['suggest_done']  = absint( $state['suggest_done'] );
 		$state['archive_done']  = absint( $state['archive_done'] );
+		$state['round_read']    = absint( $state['round_read'] );
 		$state['cursor']        = self::int_fields( self::empty_cursor(), $state['cursor'] );
 		$state['counts']        = self::int_fields( self::empty_counts(), $state['counts'] );
 		foreach ( array( 'started_gmt', 'last_tick_gmt', 'finished_gmt', 'last_full_scan_gmt' ) as $key ) {

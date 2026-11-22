@@ -258,7 +258,7 @@ final class Document_Analysis {
 			// Nothing was read: the facts recorded earlier (size, hash, version) stay as they were.
 			unset( $data['pdf_version'], $data['is_encrypted'] );
 		} elseif ( empty( $result['parsed'] ) ) {
-			$data = array_merge( $data, $this->quick_columns( $row, $result['quick'] ) );
+			$data = array_merge( $data, $this->quick_columns( $row, $result['quick'], $path ) );
 		}
 		if ( null !== $path ) {
 			clearstatcache( true, $path );
@@ -271,9 +271,9 @@ final class Document_Analysis {
 		$this->repository->save( $id, $data );
 
 		// A file read before whose bytes differ now was edited: the history says so, because editing can remove an exception (blueprint section 2.3).
-		$new_sha1 = null === $result['quick'] || empty( $result['quick']['file_sha1'] ) ? '' : (string) $result['quick']['file_sha1'];
-		if ( ! empty( $row['file_sha1'] ) && '' !== $new_sha1 && $row['file_sha1'] !== $new_sha1 ) {
-			( new Log_Repository() )->add( $id, 'scan', (string) $row['file_sha1'], $new_sha1, 0 );
+		$new_key = null === $result['quick'] ? '' : self::content_key( $result['quick'], $path );
+		if ( ! empty( $row['file_sha1'] ) && '' !== $new_key && $row['file_sha1'] !== $new_key ) {
+			( new Log_Repository() )->add( $id, 'scan', (string) $row['file_sha1'], $new_key, 0 );
 		}
 		( new Suggestions() )->recompute( array( $id ) );
 
@@ -289,14 +289,15 @@ final class Document_Analysis {
 	}
 
 	/**
-	 * The quick-scan facts as columns, with content_changed_gmt when the file's SHA-1 differs
-	 * from the one recorded before.
+	 * The quick-scan facts as columns, with content_changed_gmt when the file's content key (see
+	 * content_key()) differs from the one recorded before.
 	 *
 	 * @param array<string, string|null> $row   Row as read before the analysis.
 	 * @param array<string, mixed>       $quick Quick_Scan facts.
+	 * @param string|null                $path  The file looked at, or null when none was.
 	 * @return array<string, mixed>
 	 */
-	private function quick_columns( array $row, array $quick ) {
+	private function quick_columns( array $row, array $quick, $path = null ) {
 		$columns = array(
 			'pdf_version'  => $quick['pdf_version'],
 			'is_encrypted' => null === $quick['status'] ? (int) $quick['is_encrypted'] : null,
@@ -304,13 +305,37 @@ final class Document_Analysis {
 		if ( null !== $quick['file_size'] ) {
 			$columns['file_size'] = (int) $quick['file_size'];
 		}
-		if ( null !== $quick['file_sha1'] ) {
-			$columns['file_sha1'] = $quick['file_sha1'];
-			if ( ! empty( $row['file_sha1'] ) && $row['file_sha1'] !== $quick['file_sha1'] ) {
+		$key = self::content_key( $quick, $path );
+		if ( '' !== $key ) {
+			$columns['file_sha1'] = $key;
+			if ( ! empty( $row['file_sha1'] ) && $row['file_sha1'] !== $key ) {
 				$columns['content_changed_gmt'] = $this->gmt();
 			}
 		}
 		return $columns;
+	}
+
+	/**
+	 * What change detection compares, stored in file_sha1: the file's SHA-1, or for a file over
+	 * the size cap, which is never hashed (Quick_Scan), `s<size>m<modification time>`. So for such
+	 * a file a new size or a new modification time counts as a change of content, the same signal
+	 * that queues it again (Media_Discovery). The stamp is never 40 hexadecimal digits, so it cannot
+	 * be taken for a SHA-1.
+	 *
+	 * @param array<string, mixed> $quick Quick_Scan facts.
+	 * @param string|null          $path  The file looked at, or null when none was.
+	 * @return string '' when neither is known.
+	 */
+	private static function content_key( array $quick, $path ) {
+		if ( ! empty( $quick['file_sha1'] ) ) {
+			return (string) $quick['file_sha1'];
+		}
+		if ( null === $quick['file_size'] || ! is_string( $path ) ) {
+			return '';
+		}
+		clearstatcache( true, $path );
+		$mtime = filemtime( $path );
+		return false === $mtime ? '' : substr( 's' . (int) $quick['file_size'] . 'm' . (int) $mtime, 0, 40 );
 	}
 
 	/**

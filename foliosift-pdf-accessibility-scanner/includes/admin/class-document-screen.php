@@ -528,14 +528,20 @@ final class Document_Screen {
 					$links[]   = array( $edit_menu, __( 'Edit', 'foliosift-pdf-accessibility-scanner' ), $place );
 				}
 			} else {
-				$place  = '' !== $post->post_title ? $post->post_title : __( '(no title)', 'foliosift-pdf-accessibility-scanner' );
+				// A site that widens softglaze_pdft_capability can give the screen to people who may not read every post, such as other users' drafts and private posts.
+				$readable = current_user_can( 'read_post', $post->ID );
+				if ( ! $readable ) {
+					$place = __( '(title not shown: you cannot view this item)', 'foliosift-pdf-accessibility-scanner' );
+				} else {
+					$place = '' !== $post->post_title ? $post->post_title : __( '(no title)', 'foliosift-pdf-accessibility-scanner' );
+				}
 				$object = get_post_type_object( $post->post_type );
 				$type   = null === $object ? $post->post_type : $object->labels->singular_name;
 				$edit   = get_edit_post_link( $post, 'raw' );
 				if ( is_string( $edit ) && '' !== $edit ) {
 					$links[] = array( $edit, __( 'Edit', 'foliosift-pdf-accessibility-scanner' ), $place );
 				}
-				if ( in_array( $post->post_status, array( 'publish', 'private' ), true ) && is_post_type_viewable( $post->post_type ) ) {
+				if ( $readable && in_array( $post->post_status, array( 'publish', 'private' ), true ) && is_post_type_viewable( $post->post_type ) ) {
 					$links[] = array( get_permalink( $post ), __( 'View', 'foliosift-pdf-accessibility-scanner' ), $place );
 				} elseif ( in_array( $post->post_status, array( 'draft', 'pending', 'future' ), true ) && is_post_type_viewable( $post->post_type ) && current_user_can( 'edit_post', $post->ID ) ) {
 					$links[] = array( get_preview_post_link( $post ), __( 'Preview', 'foliosift-pdf-accessibility-scanner' ), $place );
@@ -910,6 +916,11 @@ final class Document_Screen {
 		$basis    = $prefill ? (string) $evaluation['basis'] : (string) $row['triage_basis'];
 		$assignee = absint( $row['assignee'] );
 		$users    = Triage::assignable_users();
+		// An assignee missing from the list (another role now, or past ASSIGNEE_LIMIT) still gets a selected choice: otherwise the browser posts "Nobody" and saving any other field unassigns the file.
+		$listed = 0 === $assignee;
+		foreach ( $users as $user ) {
+			$listed = $listed || (int) $user->ID === $assignee;
+		}
 		?>
 		<section id="softglaze-pdft-decision" class="softglaze-pdft-card softglaze-pdft-document-decision" aria-labelledby="softglaze-pdft-decision-title">
 			<h2 id="softglaze-pdft-decision-title"><?php esc_html_e( 'Decision and status', 'foliosift-pdf-accessibility-scanner' ); ?></h2>
@@ -939,6 +950,9 @@ final class Document_Screen {
 					<label for="softglaze-pdft-assignee"><?php esc_html_e( 'Assigned to', 'foliosift-pdf-accessibility-scanner' ); ?></label>
 					<select id="softglaze-pdft-assignee" name="softglaze_pdft_assignee" aria-describedby="softglaze-pdft-assignee-help">
 						<option value="0"<?php selected( $assignee, 0 ); ?>><?php esc_html_e( 'Nobody', 'foliosift-pdf-accessibility-scanner' ); ?></option>
+						<?php if ( ! $listed ) : ?>
+							<option value="<?php echo esc_attr( (string) $assignee ); ?>"<?php selected( true ); ?>><?php echo esc_html( self::unlisted_assignee_label( $assignee ) ); ?></option>
+						<?php endif; ?>
 						<?php foreach ( $users as $user ) : ?>
 							<option value="<?php echo esc_attr( (string) $user->ID ); ?>"<?php selected( $assignee, (int) $user->ID ); ?>><?php echo esc_html( $user->display_name ); ?></option>
 						<?php endforeach; ?>
@@ -954,6 +968,22 @@ final class Document_Screen {
 			</form>
 		</section>
 		<?php
+	}
+
+	/**
+	 * The current assignee's choice when they are not in the "Assigned to" list: their name, and a
+	 * note when they can no longer use Foliosift (another role now, or a deleted account).
+	 *
+	 * @param int $user_id Assignee.
+	 * @return string Plain text.
+	 */
+	private static function unlisted_assignee_label( $user_id ) {
+		$name = Triage::user_name( $user_id );
+		if ( Triage::is_assignable( $user_id ) ) {
+			return $name;
+		}
+		/* translators: %s: name of the person the file is assigned to. */
+		return sprintf( __( '%s (cannot use Foliosift now)', 'foliosift-pdf-accessibility-scanner' ), $name );
 	}
 
 	/**

@@ -61,9 +61,10 @@ final class Command {
 	 *
 	 * Media Library and content discovery, analysis of every waiting file, and the suggestions.
 	 * The runner and its lock are the ones WP-Cron and the PDF Accessibility screen use; here a
-	 * batch has no time limit. A scan already in progress is continued, and a paused one is
-	 * resumed. While another batch holds the lock, nothing is read and the command stops with
-	 * exit code 1.
+	 * batch has no time limit, and its lock lasts an hour from one file to the next (five minutes
+	 * for the others), so WP-Cron waits while one large file is read. A scan already in progress
+	 * is continued, and a paused one is resumed. While another batch holds the lock, nothing is
+	 * read and the command stops with exit code 1.
 	 *
 	 * WP-CLI runs PHP without a memory limit. A file is read only when the memory it may need
 	 * fits under a ceiling: by default the limit WordPress allows for heavy admin work
@@ -408,7 +409,7 @@ final class Command {
 			$state   = $outcome['state'];
 
 			if ( 'busy' === $outcome['result'] ) {
-				\WP_CLI::error( __( 'Another Foliosift batch is running on this site, started by WP-Cron or the PDF Accessibility screen, so this command read nothing. Run the command again when that batch has finished, or pause the scan on the Overview tab first.', 'foliosift-pdf-accessibility-scanner' ) );
+				\WP_CLI::error( __( 'Another Foliosift batch is running on this site, started by WP-Cron, the PDF Accessibility screen or another WP-CLI run, so this command read nothing. Run the command again when that batch has finished, or pause the scan on the Overview tab first. A WP-CLI run stopped before it finished holds the scan for up to an hour.', 'foliosift-pdf-accessibility-scanner' ) );
 			}
 			if ( in_array( $outcome['result'], array( 'lost_lock', 'not_saved' ), true ) ) {
 				\WP_CLI::error( __( 'Another process took over the scan, so this command stopped. The scan goes on there.', 'foliosift-pdf-accessibility-scanner' ) );

@@ -309,7 +309,9 @@ final class Actions {
 		if ( ! in_array( $decision, Triage::DECISIONS, true ) || ! in_array( $status, Triage::STATUSES, true ) ) {
 			return self::document_back( $id, 'decision_invalid', 'decision' );
 		}
-		if ( $assignee > 0 && ! Triage::is_assignable( $assignee ) ) {
+		// The form posts the current assignee back as it is; it is kept even when that person can no longer be assigned, so saving other fields never unassigns a file.
+		$reassign = absint( $row['assignee'] ) !== $assignee;
+		if ( $reassign && $assignee > 0 && ! Triage::is_assignable( $assignee ) ) {
 			return self::document_back( $id, 'assignee_invalid', 'decision' );
 		}
 
@@ -325,7 +327,9 @@ final class Actions {
 		}
 		$changed = 'changed' === $result['result'];
 		$changed = 'changed' === $workflow->set_status( $id, $status, $user )['result'] || $changed;
-		$changed = 'changed' === $workflow->set_assignee( $id, $assignee, $user )['result'] || $changed;
+		if ( $reassign ) {
+			$changed = 'changed' === $workflow->set_assignee( $id, $assignee, $user )['result'] || $changed;
+		}
 		// A note given without a new decision is a note of its own; with one, it is stored with the decision.
 		if ( '' !== trim( $note ) && 'unchanged' === $result['result'] ) {
 			$changed = 'changed' === $workflow->add_note( $id, $note, $user )['result'] || $changed;
