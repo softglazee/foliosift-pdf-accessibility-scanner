@@ -122,7 +122,8 @@ final class Network_Screen {
 
 		wp_enqueue_style( 'softglaze-pdft-admin', SOFTGLAZE_PDFT_URL . 'assets/css/admin.css', array(), SOFTGLAZE_PDFT_VERSION );
 		wp_enqueue_script( 'softglaze-pdft-admin', SOFTGLAZE_PDFT_URL . 'assets/js/admin.js', array(), SOFTGLAZE_PDFT_VERSION, array( 'in_footer' => true ) );
-		wp_add_inline_script( 'softglaze-pdft-admin', 'window.softglazePdftNetwork = ' . wp_json_encode( self::script_data() ) . ';', 'before' );
+		// Site names and translations end up inside a script element, so <, >, &, ' and " are escaped.
+		wp_add_inline_script( 'softglaze-pdft-admin', 'window.softglazePdftNetwork = ' . wp_json_encode( self::script_data(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . ';', 'before' );
 	}
 
 	/**

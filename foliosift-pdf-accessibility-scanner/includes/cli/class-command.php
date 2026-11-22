@@ -61,8 +61,9 @@ final class Command {
 	 *
 	 * Media Library and content discovery, analysis of every waiting file, and the suggestions.
 	 * The runner and its lock are the ones WP-Cron and the PDF Accessibility screen use; here a
-	 * batch has no time limit, and its lock lasts an hour from one file to the next (five minutes
-	 * for the others), so WP-Cron waits while one large file is read. A scan already in progress
+	 * batch has no time limit, and its lock lasts an hour from one file to the next (in a web
+	 * request, five minutes or the time limit plus a minute), so WP-Cron waits while one large
+	 * file is read. A scan already in progress
 	 * is continued, and a paused one is resumed. While another batch holds the lock, nothing is
 	 * read and the command stops with exit code 1.
 	 *

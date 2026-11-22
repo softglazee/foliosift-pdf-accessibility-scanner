@@ -203,6 +203,8 @@ final class Scan_Status {
 				);
 			case 'memory':
 				return __( 'Needs more memory than this server allows right now.', 'foliosift-pdf-accessibility-scanner' );
+			case 'decode_budget':
+				return __( 'Needs more memory: together, its compressed streams expand to more data than the memory free for reading one file can hold. The WP-CLI scan with a higher --max-memory can read it.', 'foliosift-pdf-accessibility-scanner' );
 			case 'fatal':
 			case 'stopped':
 				if ( 'queued' === $status ) {

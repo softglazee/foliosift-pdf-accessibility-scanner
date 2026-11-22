@@ -72,12 +72,23 @@ final class Suggestions {
 	/**
 	 * The classification of one document as it stands, for the detail screen. Writes nothing.
 	 *
+	 * The title and slug of a linking post the current user may not read are left out, so no hint
+	 * shows them; only the hints use them.
+	 *
 	 * @param array<string, string|null> $row Document row (all columns).
 	 * @return array<string, mixed> Classifier::classify() result.
 	 */
 	public function evaluate( array $row ) {
 		$usage = $this->usage_rows( array( (int) $row['id'] ) );
-		return $this->classifier()->classify( $row, isset( $usage[ (int) $row['id'] ] ) ? $usage[ (int) $row['id'] ] : array(), Settings::get( 'rule_profile' ), Settings::get( 'custom_cutoff' ) );
+		$usage = isset( $usage[ (int) $row['id'] ] ) ? $usage[ (int) $row['id'] ] : array();
+		foreach ( $usage as $index => $use ) {
+			// A widened softglaze_pdft_capability can reach people who may not read every post (drafts, private posts).
+			if ( 'post' === $use['object_type'] && ! current_user_can( 'read_post', (int) $use['object_id'] ) ) {
+				$usage[ $index ]['title'] = null;
+				$usage[ $index ]['slug']  = null;
+			}
+		}
+		return $this->classifier()->classify( $row, $usage, Settings::get( 'rule_profile' ), Settings::get( 'custom_cutoff' ) );
 	}
 
 	/**

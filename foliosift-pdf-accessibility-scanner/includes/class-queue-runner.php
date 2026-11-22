@@ -60,14 +60,14 @@ final class Queue_Runner {
 	const CRON_HOOKS = array( self::BATCH_HOOK, self::ANALYSE_NEW_HOOK, self::WEEKLY_HOOK );
 
 	/**
-	 * Seconds a lock of WP-Cron or the Overview screen (REST) lives without a refresh.
+	 * Seconds a lock lives without a refresh in a request that PHP stops within max_execution_time.
 	 */
 	const LOCK_TTL = 300;
 
 	/**
-	 * Seconds a WP-CLI lock lives without a refresh. WP-CLI has no time budget and refreshes only
-	 * between files, so one parse can outlast LOCK_TTL; a CLI run killed by a signal holds the scan
-	 * for up to an hour.
+	 * Seconds a lock lives without a refresh where PHP has no time limit (WP-CLI, including WP-Cron
+	 * run through WP-CLI). The lock is refreshed only between files, so one parse there can outlast
+	 * LOCK_TTL; a run killed by a signal holds the scan for up to an hour.
 	 */
 	const CLI_LOCK_TTL = 3600;
 
@@ -334,7 +334,7 @@ final class Queue_Runner {
 			return '';
 		}
 
-		if ( ! $this->acquire_lock() ) {
+		if ( ! $this->acquire_lock( self::lock_ttl() ) ) {
 			self::schedule_single( $document_id );
 			return 'busy';
 		}
@@ -549,7 +549,7 @@ final class Queue_Runner {
 			return self::outcome( 'paused', $state );
 		}
 
-		if ( ! $this->acquire_lock( 'cli' === $driver ? self::CLI_LOCK_TTL : self::LOCK_TTL ) ) {
+		if ( ! $this->acquire_lock( self::lock_ttl() ) ) {
 			// The holder may be a web request that ends without seeing that cron consumed this event.
 			if ( 'cron' === $driver ) {
 				$this->ensure_next_tick();
@@ -650,6 +650,22 @@ final class Queue_Runner {
 	}
 
 	/**
+	 * Seconds the lock lives without a refresh, chosen by how this process runs rather than by who
+	 * called the runner: WP-Cron run by `wp cron event run` is WP-CLI too, and a web host can run
+	 * without a time limit. A lock must outlive the longest parse that PHP lets run.
+	 *
+	 * @return int CLI_LOCK_TTL under WP-CLI or without a time limit; otherwise LOCK_TTL, or the time
+	 *             limit plus a minute when that is longer (at most CLI_LOCK_TTL).
+	 */
+	public static function lock_ttl() {
+		$limit = (int) ini_get( 'max_execution_time' );
+		if ( ( defined( 'WP_CLI' ) && WP_CLI ) || $limit <= 0 ) {
+			return self::CLI_LOCK_TTL;
+		}
+		return min( self::CLI_LOCK_TTL, max( self::LOCK_TTL, $limit + MINUTE_IN_SECONDS ) );
+	}
+
+	/**
 	 * Sets the files one analyse unit reads for this runner only, without changing the setting.
 	 *
 	 * @param int $files 1 to 100; 0 goes back to the batch_size setting.
@@ -673,7 +689,7 @@ final class Queue_Runner {
 	 * Takes the lock: a prepared INSERT IGNORE, or a conditional UPDATE of an expired lock. Either
 	 * must change exactly one row.
 	 *
-	 * @param int $ttl Seconds the lock lives without a refresh: LOCK_TTL, or CLI_LOCK_TTL for WP-CLI.
+	 * @param int $ttl Seconds the lock lives without a refresh; lock_ttl() for a runner that works.
 	 * @return bool Whether this runner now holds the lock.
 	 */
 	public function acquire_lock( $ttl = self::LOCK_TTL ) {
@@ -951,7 +967,10 @@ final class Queue_Runner {
 
 			case 'discover_links':
 				// Passes in order: content, attachment parents, menus, widgets, custom fields.
-				$now = $this->gmt();
+				$now         = $this->gmt();
+				$out_of_time = function () {
+					return $this->deadline > 0 && $this->now() >= $this->deadline;
+				};
 				switch ( $state['step'] ) {
 					case 'parents':
 						$page                       = $this->links->parents_page( $state['cursor']['parent'], $now );
@@ -968,12 +987,12 @@ final class Queue_Runner {
 						$next = 'meta';
 						break;
 					case 'meta':
-						$page                     = $this->links->meta_page( $state['cursor']['meta'], $now );
+						$page                     = $this->links->meta_page( $state['cursor']['meta'], $now, $out_of_time );
 						$change['cursor']['meta'] = $page['cursor'];
 						$next                     = '';
 						break;
 					default:
-						$page                     = $this->links->posts_page( $state['cursor']['post'], $now );
+						$page                     = $this->links->posts_page( $state['cursor']['post'], $now, $out_of_time );
 						$change['cursor']['post'] = $page['cursor'];
 						$change['step']           = 'posts';
 						$next                     = 'parents';

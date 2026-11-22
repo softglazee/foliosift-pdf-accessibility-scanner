@@ -60,7 +60,7 @@ final class Csv_Exporter {
 	/**
 	 * Every column, in file order.
 	 */
-	const COLUMNS = array( 'document_id', 'file_name', 'url', 'source', 'attachment_id', 'file_size_bytes', 'page_count', 'pdf_version', 'producer', 'tagged', 'title', 'display_doc_title', 'language', 'text_layer', 'likely_scanned', 'has_form_fields', 'encrypted', 'pdfua_claimed', 'posted_date', 'posted_date_source', 'pdf_created', 'pdf_modified', 'changed_after_cutoff', 'used_on_published_pages', 'used_on_total', 'first_page_url', 'page_urls', 'in_archive_area_only', 'rule_profile', 'cutoff_date', 'suggestion', 'suggestion_basis', 'suggestion_reasons', 'priority_score', 'priority_band', 'decision', 'decision_basis', 'status', 'assignee_login', 'last_note', 'last_updated_gmt', 'scan_status', 'scan_error', 'scanned_gmt' );
+	const COLUMNS = array( 'document_id', 'file_name', 'url', 'source', 'attachment_id', 'file_size_bytes', 'page_count', 'pdf_version', 'producer', 'tagged', 'title', 'display_doc_title', 'language', 'text_layer', 'likely_scanned', 'has_form_fields', 'encrypted', 'pdfua_claimed', 'posted_date', 'posted_date_source', 'pdf_created', 'pdf_modified', 'changed_after_cutoff', 'used_on_published_pages', 'used_on_total', 'first_page_url', 'page_urls', 'in_archive_area_only', 'rule_profile', 'cutoff_date', 'suggestion', 'suggestion_basis', 'suggestion_reasons', 'priority_score', 'priority_band', 'decision', 'decision_basis', 'status', 'assignee', 'last_note', 'last_updated_gmt', 'scan_status', 'scan_error', 'scanned_gmt' );
 
 	/**
 	 * Hooks the export link for logged-in users only (no admin_post_nopriv_ hook).
@@ -140,7 +140,7 @@ final class Csv_Exporter {
 			'decision'                => __( 'Decision', 'foliosift-pdf-accessibility-scanner' ),
 			'decision_basis'          => __( 'Decision basis', 'foliosift-pdf-accessibility-scanner' ),
 			'status'                  => __( 'Status', 'foliosift-pdf-accessibility-scanner' ),
-			'assignee_login'          => __( 'Assigned to (user name)', 'foliosift-pdf-accessibility-scanner' ),
+			'assignee'                => __( 'Assigned to', 'foliosift-pdf-accessibility-scanner' ),
 			'last_note'               => __( 'Last note', 'foliosift-pdf-accessibility-scanner' ),
 			'last_updated_gmt'        => __( 'Last changed by staff (UTC)', 'foliosift-pdf-accessibility-scanner' ),
 			'scan_status'             => __( 'Analysis status', 'foliosift-pdf-accessibility-scanner' ),
@@ -322,9 +322,11 @@ final class Csv_Exporter {
 	}
 
 	/**
-	 * What every row of one export shares: the rule profile, its cut-off and the classifier.
+	 * What every row of one export shares: the rule profile, its cut-off, the classifier, and
+	 * whether every linking post's address may be listed. Under WP-CLI it may: whoever runs it
+	 * works on the server; a download lists only posts its user may read.
 	 *
-	 * @return array{profile: string, custom: mixed, cutoff: string, classifier: Classifier}
+	 * @return array{profile: string, custom: mixed, cutoff: string, classifier: Classifier, all_posts: bool}
 	 */
 	private static function context() {
 		$profile = Settings::get( 'rule_profile' );
@@ -337,6 +339,7 @@ final class Csv_Exporter {
 			'custom'     => $custom,
 			'cutoff'     => null === $cutoff ? '' : (string) $cutoff,
 			'classifier' => new Classifier( wp_timezone() ),
+			'all_posts'  => defined( 'WP_CLI' ) && WP_CLI,
 		);
 	}
 
@@ -457,7 +460,7 @@ final class Csv_Exporter {
 				}
 			}
 		}
-		$pages = self::page_urls( $links );
+		$pages = self::page_urls( $links, $context['all_posts'] );
 
 		// Classifier condition B4: changed on or after the cut-off (not met), not changed (met), or unknown.
 		$changed = '';
@@ -470,7 +473,7 @@ final class Csv_Exporter {
 		$assignee = '';
 		if ( ! empty( $row['assignee'] ) ) {
 			$user     = get_userdata( (int) $row['assignee'] );
-			$assignee = $user instanceof \WP_User ? (string) $user->user_login : '';
+			$assignee = $user instanceof \WP_User ? (string) $user->display_name : '';
 		}
 
 		$score = isset( $row['priority_score'] ) && '' !== (string) $row['priority_score'] ? (int) $row['priority_score'] : null;
@@ -514,7 +517,7 @@ final class Csv_Exporter {
 			'decision'                => self::text( $row, 'triage' ),
 			'decision_basis'          => self::text( $row, 'triage_basis' ),
 			'status'                  => self::text( $row, 'workflow_status' ),
-			'assignee_login'          => $assignee,
+			'assignee'                => $assignee,
 			'last_note'               => (string) $note,
 			'last_updated_gmt'        => self::text( $row, 'updated_gmt' ),
 			'scan_status'             => self::text( $row, 'scan_status' ),
@@ -527,10 +530,11 @@ final class Csv_Exporter {
 	 * Addresses of the posts that link a document: published ones outside the archive area first,
 	 * each post once, at most PAGE_URLS. Menu items and widgets have no page of their own.
 	 *
-	 * @param array<int, array<string, string|null>> $links Usage rows that are links.
+	 * @param array<int, array<string, string|null>> $links     Usage rows that are links.
+	 * @param bool                                   $all_posts Whether posts the current user may not read are listed too.
 	 * @return string[]
 	 */
-	private static function page_urls( array $links ) {
+	private static function page_urls( array $links, $all_posts = false ) {
 		$active = array();
 		$others = array();
 		foreach ( $links as $link ) {
@@ -539,6 +543,10 @@ final class Csv_Exporter {
 			}
 			$id = (int) $link['object_id'];
 			if ( isset( $active[ $id ] ) || isset( $others[ $id ] ) ) {
+				continue;
+			}
+			// A widened softglaze_pdft_capability can reach people who may not read every post; an address carries the slug.
+			if ( ! $all_posts && ! current_user_can( 'read_post', $id ) ) {
 				continue;
 			}
 			if ( 'publish' === $link['post_status'] && 1 !== (int) $link['in_archive_area'] ) {

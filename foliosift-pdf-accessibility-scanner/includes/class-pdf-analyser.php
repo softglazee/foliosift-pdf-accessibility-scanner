@@ -10,7 +10,6 @@ namespace SoftGlaze\PdfTriage;
 use SoftGlaze\PdfTriage\Vendor\Smalot\PdfParser\Config;
 use SoftGlaze\PdfTriage\Vendor\Smalot\PdfParser\Element\ElementArray;
 use SoftGlaze\PdfTriage\Vendor\Smalot\PdfParser\Header;
-use SoftGlaze\PdfTriage\Vendor\Smalot\PdfParser\Parser;
 use SoftGlaze\PdfTriage\Vendor\Smalot\PdfParser\PDFObject;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -24,6 +23,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Two parser limits do not throw: a FlateDecode stream over the decode limit is cut to that
  * length, and a container past the nesting limit comes back empty. Both are detected after the
  * parse and reported as `corrupt`, so a truncated file is never read as if it were whole.
+ *
+ * The decode limit is per stream, so the parse also has a budget for the whole file
+ * (decode_budget()); a file that spends it waits as `deferred_memory` (`decode_budget`).
  */
 final class Pdf_Analyser {
 
@@ -213,6 +215,25 @@ final class Pdf_Analyser {
 	}
 
 	/**
+	 * Most bytes the streams of one file may decode to, together: half of the memory free now once
+	 * the fixed overhead, the comment frames and two copies of the file (as read, and as the parser
+	 * may normalise it) are set aside. The other half is for what the parser builds from the
+	 * decoded data: its objects and the text of the sampled pages.
+	 *
+	 * Never less than twice the per-stream decode limit, so a file with one stream at that limit is
+	 * still reported as `decode_limit`, as it was before the budget existed.
+	 *
+	 * @param int $file_size        Bytes.
+	 * @param int $stacked_comments Comments after the first of each run (Comment_Scan `stacked`).
+	 * @return int Bytes.
+	 */
+	public function decode_budget( $file_size, $stacked_comments = 0 ) {
+		$free = (float) $this->memory_available() - self::MEMORY_OVERHEAD - (float) max( 0, (int) $stacked_comments ) * self::COMMENT_FRAME_BYTES - 2.0 * max( 0, (int) $file_size );
+
+		return (int) max( 2.0 * $this->decode_limit, min( (float) PHP_INT_MAX, floor( $free / 2 ) ) );
+	}
+
+	/**
 	 * Memory still free under the limit in force now. wp_raise_memory_limit() returns false where
 	 * the host forbids a change, so the limit actually in force is read, never the hoped-for one.
 	 *
@@ -333,7 +354,8 @@ final class Pdf_Analyser {
 			return $result;
 		}
 
-		$parsed            = $this->parse( $path );
+		$budget            = $this->decode_budget( (int) $quick['file_size'], $comments['stacked'] );
+		$parsed            = $this->parse( $path, $budget, $comments['objects'] );
 		$result['parsed']  = true;
 		$result['status']  = $parsed['status'];
 		$result['error']   = $parsed['error'];
@@ -344,10 +366,18 @@ final class Pdf_Analyser {
 	/**
 	 * Parses the file with the parser limits set and reads the signals.
 	 *
-	 * @param string $path Absolute path, already contained inside uploads.
+	 * @param string   $path          Absolute path, already contained inside uploads.
+	 * @param int|null $decode_budget Most bytes all streams may decode to; decode_budget() when null.
+	 * @param int      $objects       Objects the memory estimate counted (Comment_Scan `objects`).
 	 * @return array{status: string, error: string|null, columns: array<string, mixed>}
 	 */
-	public function parse( $path ) {
+	public function parse( $path, $decode_budget = null, $objects = 0 ) {
+		if ( null === $decode_budget ) {
+			clearstatcache( true, $path );
+			$size          = filesize( $path );
+			$decode_budget = $this->decode_budget( false === $size ? 0 : (int) $size );
+		}
+
 		$usage_before = memory_get_usage();
 		if ( function_exists( 'memory_reset_peak_usage' ) ) {
 			// PHP 8.2+: the peak below is this parse's own; on older PHP it can include an earlier file.
@@ -359,17 +389,22 @@ final class Pdf_Analyser {
 		$error   = 'parse_error';
 		$columns = array();
 		$notes   = array();
+		$filters = new Bounded_Filter_Helper( (int) $decode_budget, (int) $objects );
 		try {
 			$config = new Config();
 			$config->setRetainImageContent( false );
 			$config->setDecodeMemoryLimit( $this->decode_limit );
 			$config->setMaxNestingDepth( self::MAX_NESTING_DEPTH );
 
-			$parser   = new Parser( array(), $config );
+			$parser   = new Bounded_Parser( $filters, array(), $config );
 			$document = $parser->parseFile( $path );
 
-			$limit = $this->limit_reached( $document );
-			if ( null !== $limit ) {
+			// Streams left undecoded once the budget is spent would read as a damaged file, so the budget is checked first.
+			$limit = $filters->spent() ? 'decode_budget' : $this->limit_reached( $document );
+			if ( 'decode_budget' === $limit ) {
+				$status = 'deferred_memory';
+				$error  = $limit;
+			} elseif ( null !== $limit ) {
 				$error = $limit;
 			} else {
 				$read    = Signals::from_document( $document, $this->sample_pages );
@@ -388,17 +423,20 @@ final class Pdf_Analyser {
 			if ( false !== stripos( $e->getMessage(), 'Secured pdf' ) ) {
 				$status = 'encrypted';
 				$error  = 'encrypted';
+			} elseif ( $filters->spent() ) {
+				$status = 'deferred_memory';
+				$error  = 'decode_budget';
 			}
 		}
-		unset( $document, $parser, $config );
+		unset( $document, $parser, $config, $filters );
 		// The parsed objects refer to each other; collect them so the next headroom check sees the memory free.
 		gc_collect_cycles();
 
 		if ( 'analysed' === $status && ! empty( $notes ) ) {
 			$error = implode( ',', $notes );
 		}
-		// The parser confirms or refutes the quick scan's /Encrypt; a damaged file keeps the quick scan's answer.
-		if ( 'corrupt' !== $status ) {
+		// The parser confirms or refutes the quick scan's /Encrypt; a file it did not finish keeps the quick scan's answer.
+		if ( in_array( $status, array( 'analysed', 'encrypted' ), true ) ) {
 			$columns['is_encrypted'] = 'encrypted' === $status ? 1 : 0;
 		}
 		$columns['parse_ms']      = (int) round( ( microtime( true ) - $start ) * 1000 );

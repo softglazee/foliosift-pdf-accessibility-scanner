@@ -264,7 +264,7 @@ final class Document_Analysis {
 
 		// Logged because editing a file can remove an exception that applied to it.
 		$new_key = null === $result['quick'] ? '' : self::content_key( $result['quick'], $path );
-		if ( ! empty( $row['file_sha1'] ) && '' !== $new_key && $row['file_sha1'] !== $new_key ) {
+		if ( self::key_changed( $row['file_sha1'], $new_key ) ) {
 			( new Log_Repository() )->add( $id, 'scan', (string) $row['file_sha1'], $new_key, 0 );
 		}
 		( new Suggestions() )->recompute( array( $id ) );
@@ -299,11 +299,39 @@ final class Document_Analysis {
 		$key = self::content_key( $quick, $path );
 		if ( '' !== $key ) {
 			$columns['file_sha1'] = $key;
-			if ( ! empty( $row['file_sha1'] ) && $row['file_sha1'] !== $key ) {
+			if ( self::key_changed( $row['file_sha1'], $key ) ) {
 				$columns['content_changed_gmt'] = $this->gmt();
 			}
 		}
 		return $columns;
+	}
+
+	/**
+	 * Whether a new content key shows that the bytes changed. Only keys of the same kind compare:
+	 * a changed size cap turns the SHA-1 of the same bytes into a size and time stamp, or back,
+	 * so a change of kind only stores the new key.
+	 *
+	 * @param mixed  $stored Stored key.
+	 * @param string $key    New key.
+	 * @return bool
+	 */
+	private static function key_changed( $stored, $key ) {
+		$stored = is_string( $stored ) ? $stored : '';
+		$key    = (string) $key;
+		if ( '' === $stored || '' === $key || self::is_sha1( $stored ) !== self::is_sha1( $key ) ) {
+			return false;
+		}
+		return $stored !== $key;
+	}
+
+	/**
+	 * Whether a content key is a SHA-1 rather than a size and time stamp.
+	 *
+	 * @param string $key Content key.
+	 * @return bool
+	 */
+	private static function is_sha1( $key ) {
+		return 1 === preg_match( '/^[0-9a-f]{40}$/', $key );
 	}
 
 	/**

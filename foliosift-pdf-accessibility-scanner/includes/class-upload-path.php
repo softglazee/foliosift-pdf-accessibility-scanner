@@ -39,8 +39,9 @@ final class Upload_Path {
 	 * Resolves a path relative to the uploads folder.
 	 *
 	 * `reason` is null when `path` may be read, otherwise `missing` (no file there),
-	 * `outside_uploads` (the path leads out of uploads, has a scheme or the uploads folder is
-	 * unavailable) or `not_pdf_extension` (the real file name does not end in .pdf).
+	 * `outside_uploads` (the path leads out of uploads or into another site's uploads, has a scheme
+	 * or the uploads folder is unavailable) or `not_pdf_extension` (the real file name does not end
+	 * in .pdf).
 	 *
 	 * @param mixed $relative Value of _wp_attached_file.
 	 * @return array{path: string|null, reason: string|null}
@@ -65,6 +66,11 @@ final class Upload_Path {
 		}
 		$real = wp_normalize_path( $real );
 		if ( 0 !== strpos( $real, $base . '/' ) ) {
+			return self::result( null, 'outside_uploads' );
+		}
+		// On a network's main site, uploads/sites/N/ holds other sites' files. Checked on the real
+		// path, so no spelling of the link (sites//2/, Sites/2/ on a case-insensitive disk) gets past it.
+		if ( is_multisite() && is_main_site() && 1 === preg_match( '#^sites/\d+/#i', substr( $real, strlen( $base ) + 1 ) ) ) {
 			return self::result( null, 'outside_uploads' );
 		}
 		if ( 'pdf' !== strtolower( pathinfo( $real, PATHINFO_EXTENSION ) ) ) {

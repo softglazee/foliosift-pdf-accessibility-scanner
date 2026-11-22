@@ -156,11 +156,12 @@ final class Link_Discovery {
 	 * Reads by ID range in one prepared query: WP_Query has no "ID greater than", and an offset
 	 * would skip or repeat posts saved during the scan.
 	 *
-	 * @param int    $cursor Last post ID handled; 0 to start.
-	 * @param string $now    MySQL datetime, UTC, written as last_seen_gmt.
+	 * @param int           $cursor      Last post ID handled; 0 to start.
+	 * @param string        $now         MySQL datetime, UTC, written as last_seen_gmt.
+	 * @param callable|null $out_of_time Says whether the batch's time is used; checked between posts.
 	 * @return array{cursor: int, items: int, links: int, done: bool}
 	 */
-	public function posts_page( $cursor, $now ) {
+	public function posts_page( $cursor, $now, $out_of_time = null ) {
 		global $wpdb;
 
 		$cursor = absint( $cursor );
@@ -180,17 +181,22 @@ final class Link_Discovery {
 		update_post_cache( $rows );
 
 		$links    = 0;
+		$done     = 0;
 		$affected = array();
 		foreach ( $rows as $row ) {
+			if ( $done > 0 && self::time_is_up( $out_of_time ) ) {
+				break;
+			}
 			$cursor = (int) $row->ID;
 			$post   = get_post( $cursor );
 			if ( $post instanceof \WP_Post ) {
 				$links += $this->scan_content( $post, $now, $affected );
 			}
+			++$done;
 		}
 		$this->usage->recompute( $affected );
 
-		return self::page( $cursor, count( $rows ), $links, count( $rows ) < self::POSTS_PER_UNIT );
+		return self::page( $cursor, $done, $links, count( $rows ) === $done && $done < self::POSTS_PER_UNIT );
 	}
 
 	/**
@@ -307,11 +313,12 @@ final class Link_Discovery {
 	 * One unit of the custom-field pass: up to 50 rows containing ".pdf" after the meta_id cursor.
 	 * Core's own keys hold paths and menu data, not links, and are skipped.
 	 *
-	 * @param int    $cursor Last meta_id handled; 0 to start.
-	 * @param string $now    MySQL datetime, UTC.
+	 * @param int           $cursor      Last meta_id handled; 0 to start.
+	 * @param string        $now         MySQL datetime, UTC.
+	 * @param callable|null $out_of_time Says whether the batch's time is used; checked between rows.
 	 * @return array{cursor: int, items: int, links: int, done: bool}
 	 */
-	public function meta_page( $cursor, $now ) {
+	public function meta_page( $cursor, $now, $out_of_time = null ) {
 		global $wpdb;
 
 		$cursor = absint( $cursor );
@@ -331,8 +338,13 @@ final class Link_Discovery {
 		$rows = is_array( $rows ) ? $rows : array();
 
 		$links    = 0;
+		$done     = 0;
 		$affected = array();
 		foreach ( $rows as $row ) {
+			if ( $done > 0 && self::time_is_up( $out_of_time ) ) {
+				break;
+			}
+			++$done;
 			$cursor = (int) $row['meta_id'];
 			if ( self::is_core_key( (string) $row['meta_key'] ) ) {
 				continue;
@@ -349,7 +361,7 @@ final class Link_Discovery {
 		}
 		$this->usage->recompute( $affected );
 
-		return self::page( $cursor, count( $rows ), $links, count( $rows ) < self::META_PER_UNIT );
+		return self::page( $cursor, $done, $links, count( $rows ) === $done && $done < self::META_PER_UNIT );
 	}
 
 	/**
@@ -656,12 +668,17 @@ final class Link_Discovery {
 				continue;
 			}
 			foreach ( (array) $values as $value ) {
+				// The cap of one field holds for all custom fields of a post together.
+				$left = Content_Scanner::MAX_LINKS_PER_FIELD - count( $documents );
+				if ( $left <= 0 ) {
+					break 2;
+				}
 				if ( is_string( $value ) && false !== stripos( $value, '.pdf' ) ) {
-					$documents = array_merge( $documents, $this->documents_in( $value ) );
+					$documents = array_values( array_unique( array_merge( $documents, $this->documents_in( $value, $left ) ) ) );
 				}
 			}
 		}
-		$affected = array_merge( $affected, $this->usage->sync( 'post', $post->ID, 'meta', array_unique( $documents ), $this->post_meta_values( $post ), $now ) );
+		$affected = array_merge( $affected, $this->usage->sync( 'post', $post->ID, 'meta', $documents, $this->post_meta_values( $post ), $now ) );
 	}
 
 	/**
@@ -693,10 +710,11 @@ final class Link_Discovery {
 	 * Document IDs of the links in a field.
 	 *
 	 * @param string $content Field value.
+	 * @param int    $most    Most links taken from it.
 	 * @return int[]
 	 */
-	private function documents_in( $content ) {
-		return $this->documents( $this->scanner->scan( $content ) );
+	private function documents_in( $content, $most = Content_Scanner::MAX_LINKS_PER_FIELD ) {
+		return $this->documents( array_slice( $this->scanner->scan( $content ), 0, max( 0, (int) $most ) ) );
 	}
 
 	/**
@@ -919,6 +937,16 @@ final class Link_Discovery {
 	 */
 	private static function is_core_key( $key ) {
 		return 0 === strpos( $key, '_wp_' ) || 0 === strpos( $key, '_menu_item_' );
+	}
+
+	/**
+	 * Whether the batch's time is used, so a unit stops after the post or row it just finished.
+	 *
+	 * @param callable|null $out_of_time Check from the runner; null for none.
+	 * @return bool
+	 */
+	private static function time_is_up( $out_of_time ) {
+		return is_callable( $out_of_time ) && (bool) call_user_func( $out_of_time );
 	}
 
 	/**

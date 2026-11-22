@@ -99,7 +99,7 @@ On the file's page, enter the date it was first posted (question Q4). The plugin
 
 = Some files say "Larger than the analysis limit" or "Needs more memory". =
 
-Files over "Largest file to read in full" (Settings, 20 MB by default) are listed with the facts from their first and last bytes. Before a parse, Foliosift estimates the memory it needs: the larger of the file size times the memory factor (8) and 5 KB per PDF object, plus 32 MB, plus 1 KB per stacked comment. A file whose estimate does not fit under the PHP memory limit waits as "Needs more memory". Raise the limit in Settings, or run `wp softglaze-pdft scan --max-mb=100 --max-memory=1024` on the server.
+Files over "Largest file to read in full" (Settings, 20 MB by default) are listed with the facts from their first and last bytes. Before a parse, Foliosift estimates the memory it needs: the larger of the file size times the memory factor (8) and 5 KB per PDF object, plus 32 MB, plus 1 KB per stacked comment. A file whose estimate does not fit under the PHP memory limit waits as "Needs more memory". During the parse, the data all compressed streams of one file expand to may use half of the memory left after the 32 MB, the stacked comments and two copies of the file (at least 32 MB); objects found in object streams beyond the estimate's count take 5 KB each of that share. A file that needs more also waits as "Needs more memory". Raise the limit in Settings, or run `wp softglaze-pdft scan --max-mb=100 --max-memory=1024` on the server.
 
 = Does it move, rename or delete files? =
 

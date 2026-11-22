@@ -199,7 +199,8 @@ final class Menu {
 		if ( $overview ) {
 			wp_add_inline_script(
 				'softglaze-pdft-admin',
-				'window.softglazePdftScan = ' . wp_json_encode( Overview_Screen::script_data() ) . ';',
+				// File names and translations end up inside a script element, so <, >, &, ' and " are escaped.
+				'window.softglazePdftScan = ' . wp_json_encode( Overview_Screen::script_data(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ) . ';',
 				'before'
 			);
 		}

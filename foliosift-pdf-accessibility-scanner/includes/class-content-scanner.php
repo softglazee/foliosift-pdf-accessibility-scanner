@@ -63,6 +63,15 @@ final class Content_Scanner {
 	const MAX_REMEMBERED = 2000;
 
 	/**
+	 * Most PDF links read from one field (a post's content, one custom field, one widget). Each
+	 * link costs a file lookup and several queries, and drafts are read too, so without a cap one
+	 * saved post could hold a batch past its time budget and fill the inventory; 500 is far above
+	 * what one real page links. Twice as many addresses ending in .pdf are looked up at most, since
+	 * a link is often found in two spellings (its tag and the text pattern).
+	 */
+	const MAX_LINKS_PER_FIELD = 500;
+
+	/**
 	 * URL mapper.
 	 *
 	 * @var Url_Mapper
@@ -137,7 +146,8 @@ final class Content_Scanner {
 	}
 
 	/**
-	 * The documents a field links to, as Url_Mapper entries, each document once.
+	 * The documents a field links to, as Url_Mapper entries, each document once, at most
+	 * MAX_LINKS_PER_FIELD of them.
 	 *
 	 * @param mixed $content Field value.
 	 * @return array<int, array<string, mixed>>
@@ -146,8 +156,19 @@ final class Content_Scanner {
 		$entries = array();
 		$seen    = array();
 		$lookups = 0;
+		$mapped  = array();
 
 		foreach ( $this->urls( $content ) as $found ) {
+			if ( count( $entries ) >= self::MAX_LINKS_PER_FIELD ) {
+				break;
+			}
+			// Many spellings of one file (query strings, case) each cost a lookup, so they count too.
+			if ( false !== stripos( $found['url'], '.pdf' ) && ! isset( $mapped[ $found['url'] ] ) ) {
+				if ( count( $mapped ) >= 2 * self::MAX_LINKS_PER_FIELD ) {
+					break;
+				}
+				$mapped[ $found['url'] ] = true;
+			}
 			$entry = $this->map( $found['url'] );
 			if ( null === $entry && 'a' === $found['source'] && $lookups < self::MAX_PAGE_LOOKUPS ) {
 				++$lookups;
