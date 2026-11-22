@@ -45,7 +45,10 @@ final class Pdf_Analyser {
 	const MAX_NESTING_DEPTH = 1000;
 
 	/**
-	 * Memory a parse may need per byte of file (section 5.4 starting estimate).
+	 * Memory a parse may need per byte of file (section 5.4). Kept at 8 in Phase 7b: text whose
+	 * content streams compress about 3:1 needs 3.8 to 4.7 times its size, but the parser keeps
+	 * every decoded stream, so a file whose text compresses 27:1 needed 28 times its size; 8 plus
+	 * the overhead covers content that compresses up to about 10:1 at 128 MB and 256 MB.
 	 */
 	const MEMORY_FACTOR = 8;
 
@@ -65,6 +68,15 @@ final class Pdf_Analyser {
 	 * 450 bytes measured on PHP 7.4 and 8.3.
 	 */
 	const COMMENT_FRAME_BYTES = 1024;
+
+	/**
+	 * Memory counted for each object of the file (Comment_Scan `objects`). Measured in Phase 7b on
+	 * files of many small objects: 2.0 KB per object with a classic cross-reference table and
+	 * 2.7 KB in object streams (100,000 pages in 1 MB took 273 MB). That was 32-bit php-wasm,
+	 * which needed about 13% less than 64-bit PHP for an object-heavy file (F12), so about 3.1 KB
+	 * on a server; 5 KB is about one and a half times that.
+	 */
+	const OBJECT_BYTES = 5120;
 
 	/**
 	 * Ceiling of the headroom check when PHP has no memory limit and WordPress names none either:
@@ -165,14 +177,33 @@ final class Pdf_Analyser {
 	}
 
 	/**
-	 * Memory a file needs: size times the memory factor, plus 32 MB, plus COMMENT_FRAME_BYTES for
-	 * each comment that can pile up on the parser's stack.
+	 * Memory a file needs: the larger of its size times the memory factor and OBJECT_BYTES for
+	 * each of its objects, plus 32 MB, plus COMMENT_FRAME_BYTES for each comment that can pile up
+	 * on the parser's stack.
+	 *
+	 * The larger of the two, not their sum: the factor already covers the objects of a file whose
+	 * memory follows its size (the text and image ladders), and the object count covers a file of
+	 * many small objects whose size says little; the sum would refuse page-dense files that fit.
+	 * The larger of the two stayed above every peak measured in Phase 7b except one: text whose
+	 * content compresses far more than 10:1 (see MEMORY_FACTOR), which the backstop of a stopped
+	 * worker still ends as `failed`.
 	 *
 	 * @param int $file_size        Bytes.
 	 * @param int $stacked_comments Comments after the first of each run (Comment_Scan `stacked`).
+	 * @param int $objects          Objects of the file (Comment_Scan `objects`).
 	 * @return int
 	 */
-	public function memory_needed( $file_size, $stacked_comments = 0 ) {
+	public function memory_needed( $file_size, $stacked_comments = 0, $objects = 0 ) {
+		return self::estimate( $this->size_memory( $file_size ), $stacked_comments, $objects );
+	}
+
+	/**
+	 * The file size times the memory factor.
+	 *
+	 * @param int $file_size Bytes.
+	 * @return float Bytes.
+	 */
+	private function size_memory( $file_size ) {
 		/**
 		 * Filters the memory a parse may need per byte of file.
 		 *
@@ -181,17 +212,21 @@ final class Pdf_Analyser {
 		 */
 		$factor = max( 0.0, (float) apply_filters( 'softglaze_pdft_memory_factor', $this->memory_factor, (int) $file_size ) );
 
-		return (int) min( PHP_INT_MAX, $file_size * $factor + self::MEMORY_OVERHEAD + self::comment_memory( $stacked_comments ) );
+		return max( 0, (int) $file_size ) * $factor;
 	}
 
 	/**
-	 * Memory the comments that can pile up on the parser's stack may take.
+	 * The estimate from its parts.
 	 *
-	 * @param int $stacked_comments Comments after the first of each run.
+	 * @param float $size_memory      File size times the memory factor, in bytes.
+	 * @param int   $stacked_comments Comments after the first of each run.
+	 * @param int   $objects          Objects of the file.
 	 * @return int Bytes.
 	 */
-	private static function comment_memory( $stacked_comments ) {
-		return (int) min( PHP_INT_MAX, max( 0, (int) $stacked_comments ) * self::COMMENT_FRAME_BYTES );
+	private static function estimate( $size_memory, $stacked_comments = 0, $objects = 0 ) {
+		$parse = max( (float) $size_memory, (float) max( 0, (int) $objects ) * self::OBJECT_BYTES );
+
+		return (int) min( PHP_INT_MAX, $parse + self::MEMORY_OVERHEAD + (float) max( 0, (int) $stacked_comments ) * self::COMMENT_FRAME_BYTES );
 	}
 
 	/**
@@ -297,11 +332,12 @@ final class Pdf_Analyser {
 		if ( (int) $quick['file_size'] > $this->max_bytes ) {
 			return self::outcome( $result, 'too_large', 'too_large' );
 		}
-		$needed = $this->memory_needed( (int) $quick['file_size'] );
+		$size_memory = $this->size_memory( (int) $quick['file_size'] );
+		$needed      = self::estimate( $size_memory );
 		if ( $needed > $this->memory_available() ) {
 			return self::outcome( $result, 'deferred_memory', 'memory' );
 		}
-		// The size estimate cannot see a run of comments (F30), under WP-CLI's ceiling either; the scan reads the file in bounded pieces first.
+		// The size estimate cannot see a run of comments (F30) or a file of many small objects, under WP-CLI's ceiling either; the scan reads the file in bounded pieces first.
 		$comments = ( new Comment_Scan() )->scan( $path, self::MAX_COMMENT_RUN );
 		if ( null === $comments ) {
 			return self::outcome( $result, 'corrupt', 'unreadable' );
@@ -309,7 +345,8 @@ final class Pdf_Analyser {
 		if ( $comments['stopped'] ) {
 			return self::outcome( $result, 'corrupt', 'comment_run' );
 		}
-		if ( $comments['stacked'] > 0 && $needed + self::comment_memory( $comments['stacked'] ) > $this->memory_available() ) {
+		$full = self::estimate( $size_memory, $comments['stacked'], $comments['objects'] );
+		if ( $full > $needed && $full > $this->memory_available() ) {
 			return self::outcome( $result, 'deferred_memory', 'memory' );
 		}
 		if ( is_callable( $before_parse ) && false === call_user_func( $before_parse, $quick ) ) {

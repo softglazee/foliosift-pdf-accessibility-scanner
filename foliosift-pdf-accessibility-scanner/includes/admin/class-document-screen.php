@@ -621,8 +621,10 @@ final class Document_Screen {
 							self::render_quote( $quote_id );
 						}
 						?>
+						<?php // A narrow screen scrolls the table inside this region, never the page (WCAG 1.4.10). ?>
+						<div class="softglaze-pdft-table-scroll" role="region" aria-labelledby="<?php echo esc_attr( 'softglaze-pdft-checklist-caption-' . $key ); ?>" tabindex="0">
 						<table class="widefat striped softglaze-pdft-checklist-table">
-							<caption>
+							<caption id="<?php echo esc_attr( 'softglaze-pdft-checklist-caption-' . $key ); ?>">
 								<?php
 								/* translators: %s: name of the exception, such as "Archived web content, 28 CFR 35.201(a) and 35.104". */
 								echo esc_html( sprintf( __( 'Conditions of %s for this file', 'foliosift-pdf-accessibility-scanner' ), $list['title'] ) );
@@ -646,6 +648,7 @@ final class Document_Screen {
 								<?php endforeach; ?>
 							</tbody>
 						</table>
+						</div>
 						<?php if ( 'preexisting' === $key ) : ?>
 							<?php $guidance = Rule_Profiles::ada_guidance(); ?>
 							<p class="softglaze-pdft-guidance">
