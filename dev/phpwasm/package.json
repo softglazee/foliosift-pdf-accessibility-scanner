@@ -6,7 +6,7 @@
   "license": "GPL-2.0-or-later",
   "type": "commonjs",
   "dependencies": {
-    "@php-wasm/node": "3.1.65",
+    "@php-wasm/node": "3.1.72",
     "@php-wasm/universal": "3.1.65",
     "@php-wasm/util": "3.1.65"
   }
